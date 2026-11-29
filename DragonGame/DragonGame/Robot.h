@@ -4,8 +4,22 @@
 
 // ============================================================
 //  Robot.h  -  다관절 육면체 계층 구조 로봇 (담당: 안세현)
+//
+//  플레이어와 적이 같은 구조를 공유한다. 치수는 같고 RobotPalette 로 색만 구분한다.
+//
+//  [다른 모듈과의 경계 - 이 약속을 깨면 상대 파일이 같이 깨진다]
+//   - Camera 는 RobotRootMatrix / RobotForward / RobotEyePos / RobotHeadPos 만 읽는다.
+//     로봇 상태를 고치지 않는다.
+//   - 충돌 판정은 ComputeRobotParts 가 돌려주는 "관절 월드 행렬" 과 RobotSpec 의 치수,
+//     그리고 isAttackActive / attackHitDealt 플래그만 본다.
+//   => 그리기 코드와 판정 코드가 같은 행렬에서 갈라지므로 "판정 어긋남" 이 생기지 않는다.
+//
+//  로봇 내부(관절 수, 모션, 상태머신)는 얼마든지 바꿔도 좋다.
+//  위 함수들의 시그니처와 의미만 유지하면 Camera / 충돌 코드는 고칠 필요가 없다.
+//  실제로 1단계의 단일 관절에서 다관절로 통째로 바뀌었지만 Camera.cpp 는 한 줄도 안 바뀌었다.
 // ============================================================
 
+// ---- 로봇 치수와 색 (그리기와 히트박스가 함께 쓴다. 한쪽만 고치면 판정이 어긋난다) ----
 namespace RobotSpec
 {
     const glm::vec3 torsoCenter{ 0.0f, 1.4f, 0.0f };
@@ -116,6 +130,13 @@ struct Robot
     bool IsAlive() const { return hp > 0; }
 };
 
+// 로봇을 이루는 관절들의 "월드 행렬" (이동 + 회전까지만. 스케일은 들어있지 않다)
+//
+//   스케일이 없는 것이 핵심이다. 스케일이 섞여 있으면 이 행렬로 손끝/발끝 좌표를
+//   계산할 수 없다. 예를 들어 팔에 S(0.18, 0.8, 0.18) 이 들어 있으면
+//   leftHand * (0,0,0,1) 이 실제 주먹 위치가 아닌 엉뚱한 지점을 가리킨다.
+//   큐브 크기는 DrawRobot 이 그릴 때 마지막에 곱한다.
+//
 // 관절 월드 행렬 (기존 필드 전부 유지 + 팔꿈치/주먹/무릎/발 행렬 추가)
 struct RobotParts
 {
@@ -155,9 +176,12 @@ void ResolveBodyOverlap(Robot& a, Robot& b);
 void ApplyDamage(Robot& r, int amount);
 
 // ---- 다른 모듈(Camera, 충돌)이 쓰는 조회 함수 (시그니처 100% 유지) ----
-glm::mat4 RobotRootMatrix(const Robot& r);
-glm::vec3 RobotForward(const Robot& r);
-glm::vec3 RobotEyePos(const RobotParts& parts);
-glm::vec3 RobotHeadPos(const RobotParts& parts);
+glm::mat4 RobotRootMatrix(const Robot& r);      // 이동 + 회전 (스케일 없음)
+glm::vec3 RobotForward(const Robot& r);         // 바라보는 방향 (단위벡터)
+glm::vec3 RobotEyePos(const RobotParts& parts); // 1인칭 카메라가 놓일 눈 위치
+glm::vec3 RobotHeadPos(const RobotParts& parts);// 머리 중심 (얼굴 앞 연출의 기준)
+
+// 공격 히트박스의 중심이 될 지점. 팔꿈치/무릎이 꺾여 있어도 실제 주먹/발 중심을 돌려준다.
+// isAttackActive 가 true 인 동안에만 판정하고, 맞으면 attackHitDealt 로 중복을 막는다.
 glm::vec3 RobotHandPos(const RobotParts& parts, bool left);
 glm::vec3 RobotFootPos(const RobotParts& parts, bool left);

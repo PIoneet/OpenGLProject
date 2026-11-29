@@ -97,9 +97,36 @@ DragonGame/DragonGame/
 - **Robot → Camera:** `RobotRootMatrix`, `RobotForward`, `RobotEyePos`, `RobotHeadPos`
   (카메라는 로봇 상태를 **읽기만** 한다)
 - **Robot → 충돌:** `ComputeRobotParts(robot)` 가 돌려주는 **관절 월드 행렬** + `RobotSpec` 의 치수.
-  `RobotHandPos` / `RobotFootPos` 로 손끝·발끝 월드 좌표를 얻는다.
+  `RobotHandPos` / `RobotFootPos` 로 주먹·발 중심 월드 좌표를 얻는다(팔꿈치·무릎이 꺾여 있어도 정확).
   → **그리기와 판정이 같은 행렬을 쓰므로 "판정 어긋남" 이 생기지 않는다.**
+- **Robot → 충돌 (타이밍):** `Robot::isAttackActive` 가 **타격 피크 구간에서만** true 가 된다.
+  이 구간에만 판정하고, 한 번 맞혔으면 `Robot::attackHitDealt` 로 중복을 막는다.
+  → Animation Event 와 같은 역할. 모션 담당이 타이밍을 정하고 충돌 담당은 플래그만 본다.
 - **Robot/Camera/Stage → 화면:** `Renderer.h` 의 `DrawCube` / `DrawWall` 만 호출. OpenGL 직접 호출 금지.
+
+### 로봇 관절 계층 (2단계에서 다관절화)
+```
+root ─ pelvis ─ waist ─┬─ torso
+                       ├─ neck ─ head ─ nose
+                       ├─ leftArm(어깨) ─ leftForearm(팔꿈치) ─ leftHand(주먹)
+                       └─ rightArm ─ rightForearm ─ rightHand
+       pelvis ─────────┬─ leftLeg(허벅지) ─ leftCalf(무릎) ─ leftFoot(발목)
+                       └─ rightLeg ─ rightCalf ─ rightFoot
+```
+세부 길이 합은 1단계 치수를 유지한다 — 팔 `0.36 + 0.34 ≈ armLength 0.8`,
+다리 `0.40 + 0.40 + 0.10 = legLength 0.9`.
+
+### 로봇 액션 상태머신
+`RobotActionState` = `IdleMove` / `Dodge` / `Attack` / `Hit` / `Down` / `Grab` / `Ultimate`.
+모션은 `t = stateTimer / stateDuration` 정규화 시간에 easing 커브(`EaseIn`, `EaseOut`,
+`EaseOutQuart`, `EaseOutBack`)를 구간별로 적용한다. 콤보는 모션 40% 지점부터 선입력을 받아
+(`comboQueued`) 82% 에서 다음 단으로 넘어가고, 끝난 뒤 `comboWindowTimer` 0.45초 동안 유지된다.
+
+> ⚠️ `Hit` / `Down` / `Grab` / `Ultimate` 는 아직 `switch` 의 `default: break;` 로 빠진다.
+> **그 상태로 바꾸면 포즈 갱신도 타이머 종료도 없어 영원히 못 나온다.**
+> 3단계에서 피격을 붙일 때 `Hit` 케이스를 반드시 같이 구현할 것.
+> `ChangeState(r, IdleMove)` 는 `stateDuration = 0` 이므로 새 상태에서 `stateTimer / stateDuration`
+> 을 쓰면 inf/nan 이 된다는 점도 주의.
 
 ### `RobotParts` 가 스케일을 포함하지 않는 이유
 관절 행렬에 스케일을 넣으면 그 행렬로 손끝 좌표를 구할 수 없다. 그래서 `RobotParts` 는
@@ -139,6 +166,9 @@ DragonGame/DragonGame/
 | `W` `A` `S` `D` | 이동 (전진 / 좌 / 후진 / 우) |
 | `←` `→` | 방향 회전 |
 | `Space` | 점프 |
+| `J` | 펀치 3단 콤보 (잽 → 스트레이트 → 어퍼컷) |
+| `L` | 킥 2단 콤보 (돌려차기 → 360도 회전 하이킥) |
+| `Left Shift` | 회피 스텝 |
 | `K` | 필살기 (구현 예정) |
 | `F12` | 스크린샷 저장 (`shot_0001.bmp` …) |
 | `G` / `H` | **[임시]** 플레이어 / 적 체력 -10 — 3단계에서 공격 판정이 들어오면 제거 |
@@ -171,9 +201,12 @@ DragonGame/DragonGame/
 - [x] 스크린샷 기능 (F12 / `--shot`)
 
 ### 3단계 — 공격 / 충돌
-- [ ] 공격 모션 상태머신 (펀치 / 킥)
-- [ ] 히트박스 (손끝·발끝 월드 좌표 기준) + 디버그 와이어 표시
-- [ ] 피격 판정 → 체력 감소, 피격 반응 모션
+- [x] 다관절화 (팔꿈치·주먹·무릎·발, 허리 3축 회전) — 안세현
+- [x] 공격 모션 상태머신 (펀치 3단 / 킥 2단 콤보, 회피 스텝) — 안세현
+- [x] 타격 구간 플래그 `isAttackActive` / `attackHitDealt` — 안세현
+- [ ] 히트박스 (주먹·발 월드 좌표 기준) + 디버그 와이어 표시 — 선홍재
+- [ ] 피격 판정 → 체력 감소, `Hit` 상태 구현, 피격 반응 모션 — 공동
+- [ ] `G` / `H` 임시 데미지 키 제거
 
 ### 4단계 — 필살기 (핵심)
 - [ ] 필살기 발동 조건 판정 (쓰러짐 / 잡기 / 벽 근접 / 회피 성공)
@@ -191,8 +224,10 @@ DragonGame/DragonGame/
 ## 8. 보고서 체크리스트
 
 - 목표 / 가정 / 실행 결과 스크린샷 / 조작법
-- **자료구조:** `Robot`, `RobotParts`(관절 월드 행렬), `InputState`, `Camera`
-- **알고리즘:** 계층 변환 누적, 히트박스 판정, 카메라 모드 전환과 보간(`SmoothFactor`)
+- **자료구조:** `Robot`(+ `RobotActionState` 상태머신), `RobotParts`(관절 월드 행렬),
+  `RobotPalette`, `InputState`, `Camera`
+- **알고리즘:** 계층 변환 누적, 히트박스 판정, 카메라 모드 전환과 보간(`SmoothFactor`),
+  정규화 시간 + easing 커브 기반 모션, 콤보 선입력 처리
 - **그래픽스 기술:** 모델링 변환(T·R·S)과 계층 구조, 뷰/투영 변환과 `lookAt`,
   조명 계산(법선 행렬의 필요성 포함), 깊이 테스트, 면 컬링
 - **외부 에셋·라이브러리 출처 명시 (필수)**
