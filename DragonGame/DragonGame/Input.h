@@ -27,10 +27,7 @@ struct InputState
     bool quitPressed{ false };      // Q / ESC
 
     bool screenshotPressed{ false };         // F12 : 화면을 BMP 로 저장
-
-    // 임시(3단계에서 공격 판정이 들어오면 제거) : 체력 바 동작 확인용
-    bool debugDamageEnemyPressed{ false };   // H
-    bool debugDamagePlayerPressed{ false };  // G
+    bool hitboxDebugPressed{ false };        // F1  : 히트박스 표시 토글
 };
 
 void PollInput(GLFWwindow* window, InputState& out);

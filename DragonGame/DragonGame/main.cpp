@@ -12,6 +12,7 @@
 #include "Robot.h"
 #include "Camera.h"
 #include "Stage.h"
+#include "Combat.h"
 #include "Hud.h"
 #include "Screenshot.h"
 
@@ -42,6 +43,8 @@ namespace
     // 처음에 서로 마주 보고 서는 거리 (제안서: "플레이어와 적이 마주 선 상태로 시작")
     const float startGap = 2.2f;
     const float enemyTurnSpeedDeg = 90.0f;   // 적이 플레이어를 향해 돌아서는 속도
+
+    bool showHitboxes = false;               // F1 토글
 
     void FramebufferSizeCallback(GLFWwindow* /*window*/, int width, int height)
     {
@@ -81,17 +84,19 @@ namespace
             // 몸통끼리 겹치면 서로 반씩 밀어낸다 (서로를 통과해 지나가지 않게)
             ResolveBodyOverlap(player, enemy);
 
-            // 임시 : 공격 판정이 들어오기 전까지 체력 바를 눈으로 확인하는 용도
-            if (input.debugDamageEnemyPressed)  ApplyDamage(enemy, 10);
-            if (input.debugDamagePlayerPressed) ApplyDamage(player, 10);
         }
 
-        // TODO(3단계) : 공격 모션 상태머신, 히트박스 판정
         // TODO(4단계) : input.specialPressed + 발동 조건 -> camera.mode 전환
 
-        // 관절 행렬을 먼저 확정해야 카메라(1인칭 눈 위치)와 그리기가 같은 자세를 본다
+        // 관절 행렬을 먼저 확정해야 카메라(1인칭 눈 위치)와 그리기, 히트박스가
+        // 모두 같은 자세를 본다
         playerParts = ComputeRobotParts(player);
         enemyParts = ComputeRobotParts(enemy);
+
+        // 타격 판정 : 주먹/발 구 vs 상대 몸통·머리 구
+        // (피격 반응은 다음 프레임 자세부터 반영된다)
+        ResolveAttack(player, playerParts, enemy, enemyParts);
+        ResolveAttack(enemy, enemyParts, player, playerParts);
 
         UpdateCamera(camera, player, playerParts, dt);
     }
@@ -107,6 +112,12 @@ namespace
         DrawRobot(playerParts, PlayerPalette());
         DrawRobot(enemyParts, EnemyPalette());
 
+        if (showHitboxes)
+        {
+            DrawHitboxDebug(player, playerParts);
+            DrawHitboxDebug(enemy, enemyParts);
+        }
+
         // UI 는 3D 를 다 그린 뒤에 (깊이 테스트를 끄고 맨 위에 올린다)
         DrawHud(player, enemy, fbWidth, fbHeight);
     }
@@ -121,8 +132,8 @@ namespace
             "  <- / ->         : 방향 회전\n"
             "  Space           : 점프\n"
             "  K               : 필살기 (구현 예정)\n"
+            "  F1              : 히트박스 표시 토글\n"
             "  F12             : 스크린샷 (shot_0001.bmp ...)\n"
-            "  G / H           : [임시] 플레이어 / 적 체력 -10\n"
             "  I               : 초기 상태로 리셋\n"
             "  Q / ESC         : 종료\n"
             "----------------------------------------\n";
@@ -209,6 +220,8 @@ int main(int argc, char** argv)
         PollInput(window, input);
         if (input.quitPressed)
             glfwSetWindowShouldClose(window, GLFW_TRUE);
+        if (input.hitboxDebugPressed)
+            showHitboxes = !showHitboxes;
 
         Update(input, dt);
         Render();

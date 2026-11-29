@@ -185,6 +185,19 @@ void EndUI()
     glEnable(GL_CULL_FACE);
 }
 
+void DrawWireCube(const glm::mat4& model, const glm::vec3& color)
+{
+    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    glDisable(GL_CULL_FACE);        // 뒤쪽 모서리까지 보이게
+    glUniform1i(gUnlitLoc, 1);      // 선에 음영이 지면 오히려 읽기 어렵다
+
+    DrawMesh(gCube, model, color);
+
+    glUniform1i(gUnlitLoc, 0);
+    glEnable(GL_CULL_FACE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+}
+
 void DrawWall(const glm::vec3& position, const glm::vec3& axis, float angleDeg,
     float sizeX, float sizeY, const glm::vec3& color)
 {

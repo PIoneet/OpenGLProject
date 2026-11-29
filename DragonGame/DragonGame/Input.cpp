@@ -9,9 +9,8 @@ namespace
     bool gPrevDodge{ false };
     bool gPrevSpecial{ false };
     bool gPrevReset{ false };
-    bool gPrevDmgEnemy{ false };
-    bool gPrevDmgPlayer{ false };
     bool gPrevShot{ false };
+    bool gPrevHitbox{ false };
 
     bool Down(GLFWwindow* w, int key)
     {
@@ -56,8 +55,5 @@ void PollInput(GLFWwindow* window, InputState& out)
     out.quitPressed = Down(window, GLFW_KEY_Q) || Down(window, GLFW_KEY_ESCAPE);
 
     out.screenshotPressed = JustPressed(Down(window, GLFW_KEY_F12), gPrevShot);
-
-    // 임시 : 공격 판정이 없는 동안 체력 바를 확인하기 위한 키
-    out.debugDamageEnemyPressed = JustPressed(Down(window, GLFW_KEY_H), gPrevDmgEnemy);
-    out.debugDamagePlayerPressed = JustPressed(Down(window, GLFW_KEY_G), gPrevDmgPlayer);
+    out.hitboxDebugPressed = JustPressed(Down(window, GLFW_KEY_F1), gPrevHitbox);
 }

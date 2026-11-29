@@ -65,6 +65,58 @@ namespace
         r.rFootScale = 1.0f;
     }
 
+    // ---- 공격 1타의 판정 정보 (모션과 한 파일에 둔다) ----
+    // 어느 손/발로 때리는지, 구 반지름, 피해량, 넉백 속도.
+    // 모션을 바꾸면 이 표도 같이 고쳐야 판정이 맞는다.
+    struct AttackDef
+    {
+        bool  useFoot;      // false = 주먹, true = 발
+        bool  left;         // 왼쪽 부위인가
+        float radius;
+        int   damage;
+        float knockSpeed;
+    };
+
+    AttackDef LookupAttack(int type, int step)
+    {
+        if (type == 1)                                  // 펀치 3단
+        {
+            if (step == 1) return { false, true,  0.22f,  4, 2.0f };   // 1타 왼손 잽
+            if (step == 2) return { false, false, 0.24f,  7, 3.0f };   // 2타 오른손 스트레이트
+            return             { false, false, 0.26f, 12, 4.5f };      // 3타 어퍼컷
+        }
+                                                        // 킥 2단
+        if (step == 1)     return { true,  false, 0.28f, 10, 4.0f };   // 1타 오른발 돌려차기
+        return                 { true,  false, 0.30f, 16, 6.0f };      // 2타 360도 하이킥
+    }
+
+    // 맞는 순간 움츠렸다가 풀리는 자세
+    void UpdateHitPose(Robot& r, float dt)
+    {
+        (void)dt;
+        const float t = (r.stateDuration > 0.0f)
+            ? glm::clamp(r.stateTimer / r.stateDuration, 0.0f, 1.0f) : 1.0f;
+
+        // 앞 25% 에 확 움츠리고, 나머지 75% 동안 천천히 돌아온다
+        const float s = (t < 0.25f) ? EaseOut(t / 0.25f)
+                                    : 1.0f - EaseIn((t - 0.25f) / 0.75f);
+
+        r.torsoPitchX = Lerp(0.0f, 18.0f, s);     // 허리를 접는다
+        r.torsoRollZ = Lerp(0.0f, -8.0f, s);
+        r.headPitch = Lerp(0.0f, 14.0f, s);       // 고개가 꺾인다
+        r.bodyBobY = Lerp(0.0f, -0.06f, s);       // 살짝 주저앉는다
+
+        r.lShoulderX = Lerp(-60.0f, -35.0f, s);   // 팔 가드가 풀린다
+        r.rShoulderX = Lerp(-45.0f, -25.0f, s);
+        r.lElbowX = Lerp(-85.0f, -60.0f, s);
+        r.rElbowX = Lerp(-100.0f, -70.0f, s);
+
+        r.lHipX = Lerp(-15.0f, -25.0f, s);
+        r.rHipX = Lerp(12.0f, 22.0f, s);
+        r.lKneeX = Lerp(20.0f, 32.0f, s);
+        r.rKneeX = Lerp(20.0f, 32.0f, s);
+    }
+
     void ChangeState(Robot& r, RobotActionState newState, float duration = 0.0f)
     {
         r.state = newState;
@@ -643,7 +695,33 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
         }
         break;
 
+    case RobotActionState::Hit:
+    {
+        // 넉백 : 지수 감쇠하며 뒤로 밀린다
+        r.pos += r.knockVel * dt;
+        r.knockVel -= r.knockVel * SmoothFactor(6.0f, dt);
+        ClampInsideRoom(r.pos, RobotSpec::bodyRadius);
+
+        UpdateHitPose(r, dt);
+
+        if (r.stateTimer >= r.stateDuration)
+        {
+            r.knockVel = glm::vec3(0.0f);
+            ResetCombatModifiers(r);
+            ChangeState(r, RobotActionState::IdleMove);
+        }
+        break;
+    }
+
+    // Down / Grab / Ultimate : 4단계에서 구현한다.
+    // 아직 자세가 없으므로, 시간이 끝나면(또는 duration 이 없으면 즉시) 기본 상태로 돌려보낸다.
+    // 이 안전장치가 없으면 한 번 들어갔을 때 영원히 빠져나오지 못한다.
     default:
+        if (r.stateDuration <= 0.0f || r.stateTimer >= r.stateDuration)
+        {
+            ResetCombatModifiers(r);
+            ChangeState(r, RobotActionState::IdleMove);
+        }
         break;
     }
 }
@@ -803,6 +881,52 @@ void ResolveBodyOverlap(Robot& a, Robot& b)
 void ApplyDamage(Robot& r, int amount)
 {
     r.hp = glm::max(r.hp - amount, 0);
+}
+
+bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out)
+{
+    if (r.state != RobotActionState::Attack || !r.isAttackActive)
+        return false;
+
+    const AttackDef d = LookupAttack(r.attackType, r.comboStep);
+
+    out.sphere.center = d.useFoot ? RobotFootPos(parts, d.left)
+                                  : RobotHandPos(parts, d.left);
+    out.sphere.radius = d.radius;
+    out.damage = d.damage;
+    out.knockSpeed = d.knockSpeed;
+    return true;
+}
+
+int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2])
+{
+    out[0].center = glm::vec3(parts.torso[3]);   // 몸통 중심
+    out[0].radius = 0.42f;
+
+    out[1].center = RobotHeadPos(parts);         // 머리
+    out[1].radius = 0.28f;
+
+    return 2;
+}
+
+void StartRobotHit(Robot& r, const glm::vec3& fromPos, float knockSpeed)
+{
+    // 때린 쪽의 반대 방향으로 민다 (수평 성분만)
+    glm::vec3 d = r.pos - fromPos;
+    d.y = 0.0f;
+
+    const float len = std::sqrt(d.x * d.x + d.z * d.z);
+    r.knockVel = (len > 1e-4f) ? (d / len) * knockSpeed
+                               : RobotForward(r) * -knockSpeed;
+
+    // 공격/회피 중이었다면 취소된다
+    r.isAttackActive = false;
+    r.comboQueued = false;
+    r.comboStep = 0;
+    r.comboWindowTimer = 0.0f;
+
+    ResetCombatModifiers(r);
+    ChangeState(r, RobotActionState::Hit, 0.34f);
 }
 
 glm::vec3 RobotEyePos(const RobotParts& parts)

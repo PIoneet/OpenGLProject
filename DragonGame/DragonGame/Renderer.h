@@ -30,6 +30,10 @@ const Mesh& PlaneMesh();
 void DrawMesh(const Mesh& m, const glm::mat4& model, const glm::vec3& color);
 void DrawCube(const glm::mat4& model, const glm::vec3& color);
 
+// 디버그용 와이어프레임 육면체 (히트박스 표시).
+// 선만 그리므로 뒷면 컬링을 끄고 조명도 끈다.
+void DrawWireCube(const glm::mat4& model, const glm::vec3& color);
+
 // ---- 화면 고정 UI (체력 바 등) ----
 // 직교 투영으로 바꾸고, 조명/깊이 테스트/컬링을 끈다. 3D 를 다 그린 뒤에 호출한다.
 // 좌표는 픽셀 단위, 원점은 화면 왼쪽 위.

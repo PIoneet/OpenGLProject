@@ -127,6 +127,9 @@ struct Robot
     float rFistScale{ 1.0f };
     float rFootScale{ 1.0f };
 
+    // 피격 넉백 속도 (Hit 상태에서 감쇠하며 밀려난다)
+    glm::vec3 knockVel{ 0.0f };
+
     bool IsAlive() const { return hp > 0; }
 };
 
@@ -170,6 +173,38 @@ void StartRobotDodge(Robot& r);
 
 RobotParts ComputeRobotParts(const Robot& r);
 void       DrawRobot(const RobotParts& parts, const RobotPalette& palette);
+
+// ============================================================
+//  히트박스 (3단계)
+//
+//  공격은 "때리는 부위 구 1개", 피격 대상은 "몸통 + 머리 구 2개" 로 본다.
+//  구끼리의 거리 비교라 판정이 단순하고, 좌표가 전부 관절 월드 행렬에서 나오므로
+//  화면에 보이는 자세와 판정이 어긋날 수 없다.
+// ============================================================
+
+struct HitSphere
+{
+    glm::vec3 center{ 0.0f };
+    float     radius{ 0.0f };
+};
+
+struct AttackHit
+{
+    HitSphere sphere;
+    int       damage{ 0 };
+    float     knockSpeed{ 0.0f };
+};
+
+// 지금 타격 판정 구간(isAttackActive)이면 true 와 함께 때리는 부위의 구를 돌려준다.
+// 어느 콤보가 어느 손/발로 때리는지는 모션을 가진 Robot 쪽이 안다.
+bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out);
+
+// 맞는 쪽의 몸 판정용 구 (0 = 몸통, 1 = 머리). 돌려주는 개수는 2.
+int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2]);
+
+// 피격 처리 : 경직(Hit) 상태로 바꾸고 fromPos 반대 방향으로 넉백한다.
+// 공격/회피 중이었다면 그 동작은 취소된다.
+void StartRobotHit(Robot& r, const glm::vec3& fromPos, float knockSpeed);
 
 void FaceTowards(Robot& r, const glm::vec3& targetPos, float turnSpeedDeg, float dt);
 void ResolveBodyOverlap(Robot& a, Robot& b);
