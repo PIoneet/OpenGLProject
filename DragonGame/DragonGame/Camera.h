@@ -19,8 +19,8 @@ struct RobotParts;
 enum class CameraMode
 {
     Follow,         // 3인칭 추적 (기본)
-    FirstPerson,    // 1인칭 - 필살기 발동 순간   (4단계에서 구현)
-    VictimFace,     // 상대 얼굴 앞 - 타격 순간   (4단계에서 구현)
+    FirstPerson,    // 1인칭 - 필살기 발동 순간
+    VictimFace,     // 상대 얼굴 앞 - 타격 순간
 };
 
 struct Camera
@@ -45,11 +45,19 @@ struct Camera
 
     // true 면 이번 프레임은 보간 없이 목표 위치로 바로 이동한다 (리셋/연출 시작 직후)
     bool snapNext{ true };
+
+    // 1인칭 시점의 가중치 0~1. 1 에 가까우면 카메라가 플레이어 머릿속에 있다는 뜻이라,
+    // 그리는 쪽이 이 값을 보고 플레이어 본인 몸을 생략한다 (자기 팔이 화면을 가린다).
+    float firstPersonWeight{ 0.0f };
 };
 
 void ResetCamera(Camera& cam);
 
-void UpdateCamera(Camera& cam, const Robot& player, const RobotParts& playerParts, float dt);
+// 필살기 연출을 위해 "맞는 쪽" 까지 받는다. 둘 다 읽기만 한다.
+// 플레이어가 필살기 중이면 SpecialProgress(player) 로 진행도를 읽어
+// 3인칭 / 1인칭 / 얼굴 앞 세 시점을 가중 평균한다.
+void UpdateCamera(Camera& cam, const Robot& player, const RobotParts& playerParts,
+    const Robot& victim, const RobotParts& victimParts, float dt);
 
 // view / projection 을 만들어 셰이더에 올린다
 void ApplyCamera(const Camera& cam, int fbWidth, int fbHeight);

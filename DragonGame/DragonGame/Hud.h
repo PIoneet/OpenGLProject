@@ -10,5 +10,9 @@
 // ============================================================
 
 struct Robot;
+enum class SpecialKind;
 
-void DrawHud(const Robot& player, const Robot& enemy, int fbWidth, int fbHeight);
+// specialReady 가 None 이 아니면 플레이어 체력 바 아래에 "필살기 준비" 표시가 뜬다.
+// 색으로 어떤 조건이 성립했는지 구분한다 (폰트가 없으므로).
+void DrawHud(const Robot& player, const Robot& enemy,
+    SpecialKind specialReady, int fbWidth, int fbHeight);

@@ -74,9 +74,25 @@ enum class RobotActionState
     Dodge,      // 회피 스텝 (Left Shift)
     Attack,     // 기본 공격 콤보 (J: 펀치 3단, L: 킥 2단)
     Hit,        // 피격 (추후 충돌 연동)
-    Down,       // 쓰러짐 (추후 필살기 조건 1)
-    Grab,       // 잡기 (추후 필살기 조건 2, 3)
-    Ultimate    // 필살기 (추후 카메라 연동)
+    Down,       // 쓰러짐 (필살기 조건 1) - 넘어졌다가 일어난다
+    Grab,       // 잡고 있는 쪽 (필살기 조건 2, 3)
+    Grabbed,    // 잡힌 쪽
+    Ultimate,   // 필살기를 쓰는 쪽 (카메라 연출이 여기 붙는다)
+    Suffer      // 필살기를 당하는 쪽
+};
+
+// 모든 필살기가 이 진행도에서 타격한다 (0~1 정규화 시간).
+// 카메라 연출이 이 값을 기준으로 1인칭 -> 상대 얼굴 앞 으로 넘어간다.
+const float specialImpactT = 0.55f;
+
+// 필살기 종류 - 제안서의 발동 조건표와 1:1 로 대응한다
+enum class SpecialKind
+{
+    None,
+    Stomp,      // 조건 1 : 상대가 쓰러져 있을 때   -> 다리로 얼굴을 밟는다
+    Throw,      // 조건 2 : 상대를 잡고 있을 때     -> 땅으로 엎어친다
+    WallSlam,   // 조건 3 : 잡았고 + 벽이 가까울 때 -> 머리를 벽에 내리꽂는다
+    ArmBreak    // 조건 4 : 상대 공격을 회피했을 때 -> 팔을 잡고 다리로 꺾는다
 };
 
 struct Robot
@@ -129,6 +145,16 @@ struct Robot
 
     // 피격 넉백 속도 (Hit 상태에서 감쇠하며 밀려난다)
     glm::vec3 knockVel{ 0.0f };
+
+    // ---- 필살기 / 잡기 ----
+    SpecialKind special{ SpecialKind::None };   // 진행 중인 필살기 종류
+    float downLieTimer{ 0.0f };                 // Down 상태에서 누워 있는 시간
+    bool  dodgeSucceeded{ false };              // 이번 회피가 상대 공격을 피했는가 (조건 4)
+    float dodgeCreditTimer{ 0.0f };             // 회피 성공이 유효한 남은 시간
+
+    // 필살기 중 두 로봇의 상대 위치를 맞추기 위한 값 (잡은 쪽이 써 준다)
+    glm::vec3 holdPos{ 0.0f };
+    float     holdYawDeg{ 0.0f };
 
     bool IsAlive() const { return hp > 0; }
 };
@@ -205,6 +231,24 @@ int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2]);
 // 피격 처리 : 경직(Hit) 상태로 바꾸고 fromPos 반대 방향으로 넉백한다.
 // 공격/회피 중이었다면 그 동작은 취소된다.
 void StartRobotHit(Robot& r, const glm::vec3& fromPos, float knockSpeed);
+
+// ---- 쓰러짐 / 잡기 / 필살기 (4단계) ----
+
+// 강한 공격을 맞으면 경직 대신 쓰러진다. 일정 시간 누워 있다가 스스로 일어난다.
+void StartRobotDown(Robot& r, const glm::vec3& fromPos, float knockSpeed);
+bool IsRobotDown(const Robot& r);       // 필살기 조건 1 판정에 쓴다
+
+// 잡기 : 잡은 쪽은 Grab, 잡힌 쪽은 Grabbed 가 된다.
+void StartRobotGrab(Robot& attacker, Robot& victim);
+void ReleaseRobotGrab(Robot& attacker, Robot& victim);
+bool IsRobotGrabbing(const Robot& r);   // 필살기 조건 2, 3 판정에 쓴다
+
+// 필살기 시작. 거는 쪽은 Ultimate, 당하는 쪽은 Suffer 가 된다.
+void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind);
+
+// 필살기 모션의 진행도 0~1. Ultimate 가 아니면 -1 을 돌려준다.
+// 카메라 연출이 이 값을 읽어 1인칭 / 얼굴 앞 구간을 나눈다.
+float SpecialProgress(const Robot& r);
 
 void FaceTowards(Robot& r, const glm::vec3& targetPos, float turnSpeedDeg, float dt);
 void ResolveBodyOverlap(Robot& a, Robot& b);

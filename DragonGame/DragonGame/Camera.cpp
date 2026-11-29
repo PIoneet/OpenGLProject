@@ -3,11 +3,48 @@
 #include "Renderer.h"
 #include "Stage.h"
 
+// ============================================================
+//  필살기 카메라 연출 (제안서의 차별점)
+//
+//  3인칭 -> 1인칭(플레이어 눈) -> 맞는 상대 얼굴 앞 -> 3인칭 복귀.
+//
+//  모드를 "딱딱 전환" 하지 않고, 각 시점의 목표 위치를 매 프레임 전부 계산한 뒤
+//  가중치로 섞는다. 이렇게 하면 전환 구간이 저절로 부드러운 이동이 되고,
+//  경계에서 카메라가 튀는 일이 없다.
+//
+//      가중치 ┤   3인칭 ＼        ／ 3인칭
+//             │          ＼      ／
+//             │  1인칭 ／  ＼  ／
+//             │      ／  얼굴앞 ＼
+//             └────┬────┬────┬────┬──→ 필살기 진행도 t
+//                 0.18 0.55 0.62 0.86
+//                      (타격)
+// ============================================================
+
 namespace
 {
-    // 3인칭 추적 시점의 "목표" 위치와 주시점.
-    // 로봇의 root 행렬에 로컬 오프셋을 곱하기 때문에, 로봇이 회전하면 카메라도 따라 돈다.
-    void FollowDesired(const Camera& cam, const Robot& player,
+    // 연출 구간 경계 (필살기 진행도 t 기준). specialImpactT = 0.55 가 타격 시점.
+    const float toFirstStart = 0.00f, toFirstEnd = 0.18f;   // 3인칭 -> 1인칭
+    const float toFaceStart = 0.52f, toFaceEnd = 0.62f;     // 1인칭 -> 얼굴 앞
+    const float toBackStart = 0.86f, toBackEnd = 1.00f;     // 얼굴 앞 -> 3인칭
+
+    const float faceDist = 1.05f;    // 상대 얼굴에서 카메라까지
+    const float faceSide = 0.55f;    // 정면으로 박으면 답답해서 살짝 비껴 선다
+    const float faceLift = 0.22f;
+
+    const float firstPersonFov = 58.0f;   // 1인칭은 시야를 넓혀 속도감을 준다
+    const float impactFov = 36.0f;        // 타격 순간엔 좁혀서 얼굴에 집중시킨다
+
+    // 0 -> 1 로 부드럽게 올라가는 램프 (양 끝에서 기울기가 0 이라 이어붙여도 안 튄다)
+    float SmoothRamp(float x, float a, float b)
+    {
+        if (b <= a) return (x >= b) ? 1.0f : 0.0f;
+        const float t = glm::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
+
+    // ---- 3인칭 추적 ----
+    void FollowShot(const Camera& cam, const Robot& player,
         glm::vec3& outPos, glm::vec3& outTarget)
     {
         const glm::mat4 root = RobotRootMatrix(player);
@@ -23,6 +60,34 @@ namespace
         // 그대로 두면 방이 뚫려 보이므로 방 안으로 당겨 둔다.
         ClampCameraInsideRoom(outPos, 0.3f);
     }
+
+    // ---- 1인칭 : 플레이어의 눈에서 상대를 본다 ----
+    void FirstPersonShot(const RobotParts& playerParts, const glm::vec3& victimHead,
+        glm::vec3& outPos, glm::vec3& outTarget)
+    {
+        outPos = RobotEyePos(playerParts);
+        outTarget = victimHead;
+
+        ClampCameraInsideRoom(outPos, 0.15f);
+    }
+
+    // ---- 타격 순간 : 맞는 상대의 얼굴 앞 ----
+    void VictimFaceShot(const Robot& victim, const glm::vec3& victimHead,
+        glm::vec3& outPos, glm::vec3& outTarget)
+    {
+        // 상대가 바라보는 방향(= 플레이어 쪽) 앞에 선다
+        const glm::vec3 forward = RobotForward(victim);
+        const glm::vec3 side{ -forward.z, 0.0f, forward.x };
+
+        outPos = victimHead
+            + forward * faceDist
+            + side * faceSide
+            + glm::vec3(0.0f, faceLift, 0.0f);
+
+        outTarget = victimHead;
+
+        ClampCameraInsideRoom(outPos, 0.15f);
+    }
 }
 
 void ResetCamera(Camera& cam)
@@ -33,45 +98,87 @@ void ResetCamera(Camera& cam)
     cam.snapNext = true;    // 다음 갱신에서 목표 위치로 즉시 이동
 }
 
-void UpdateCamera(Camera& cam, const Robot& player, const RobotParts& playerParts, float dt)
+void UpdateCamera(Camera& cam, const Robot& player, const RobotParts& playerParts,
+    const Robot& victim, const RobotParts& victimParts, float dt)
 {
-    glm::vec3 desiredPos{ cam.pos };
-    glm::vec3 desiredTarget{ cam.target };
+    glm::vec3 followPos, followTarget;
+    FollowShot(cam, player, followPos, followTarget);
 
-    switch (cam.mode)
+    const float t = SpecialProgress(player);
+
+    // ---------- 평소 : 3인칭만 ----------
+    if (t < 0.0f)
     {
-    case CameraMode::Follow:
-        FollowDesired(cam, player, desiredPos, desiredTarget);
-        break;
+        cam.mode = CameraMode::Follow;
+        cam.firstPersonWeight = 0.0f;
+        cam.fovDeg += (45.0f - cam.fovDeg) * SmoothFactor(6.0f, dt);
 
-    case CameraMode::FirstPerson:
-        // TODO(4단계) : 필살기 발동 순간. 눈 위치에서 상대를 바라본다.
-        //   desiredPos    = RobotEyePos(playerParts);
-        //   desiredTarget = 상대 머리 위치;
-        FollowDesired(cam, player, desiredPos, desiredTarget);
-        break;
-
-    case CameraMode::VictimFace:
-        // TODO(4단계) : 타격 순간. 맞는 상대의 얼굴 앞으로 이동한다.
-        FollowDesired(cam, player, desiredPos, desiredTarget);
-        break;
+        if (cam.snapNext)
+        {
+            cam.pos = followPos;
+            cam.target = followTarget;
+            cam.snapNext = false;
+        }
+        else
+        {
+            // 프레임레이트에 상관없이 같은 느낌으로 따라붙는 지수 보간
+            cam.pos += (followPos - cam.pos) * SmoothFactor(cam.posLambda, dt);
+            cam.target += (followTarget - cam.target) * SmoothFactor(cam.targetLambda, dt);
+        }
+        return;
     }
 
-    if (cam.snapNext)
+    // ---------- 필살기 연출 ----------
+    const glm::vec3 victimHead = RobotHeadPos(victimParts);
+
+    glm::vec3 firstPos, firstTarget;
+    FirstPersonShot(playerParts, victimHead, firstPos, firstTarget);
+
+    glm::vec3 facePos, faceTarget;
+    VictimFaceShot(victim, victimHead, facePos, faceTarget);
+
+    // 구간 가중치. 세 시점을 동시에 계산해 두고 섞기 때문에
+    // "전환" 이 곧 "부드러운 이동" 이 된다.
+    const float inFirst = SmoothRamp(t, toFirstStart, toFirstEnd);
+    const float inFace = SmoothRamp(t, toFaceStart, toFaceEnd);
+    const float outFace = SmoothRamp(t, toBackStart, toBackEnd);
+
+    float wFace = inFace * (1.0f - outFace);
+    float wFirst = inFirst * (1.0f - inFace);
+    float wFollow = glm::max(0.0f, 1.0f - wFirst - wFace);
+
+    const float sum = wFollow + wFirst + wFace;
+    if (sum > 1e-5f)
     {
-        cam.pos = desiredPos;
-        cam.target = desiredTarget;
-        cam.snapNext = false;
-    }
-    else
-    {
-        // 프레임레이트에 상관없이 같은 느낌으로 따라붙는 지수 보간.
-        // 로봇이 급하게 꺾어도 카메라가 튀지 않는다.
-        cam.pos += (desiredPos - cam.pos) * SmoothFactor(cam.posLambda, dt);
-        cam.target += (desiredTarget - cam.target) * SmoothFactor(cam.targetLambda, dt);
+        wFollow /= sum;
+        wFirst /= sum;
+        wFace /= sum;
     }
 
-    (void)playerParts;  // 1인칭/얼굴 앞 연출에서 사용 예정
+    cam.firstPersonWeight = wFirst;
+
+    cam.mode = (wFace > 0.5f) ? CameraMode::VictimFace
+        : (wFirst > 0.5f) ? CameraMode::FirstPerson
+        : CameraMode::Follow;
+
+    // 가중 평균. 이미 램프가 부드러우므로 지수 보간을 덧씌우지 않는다
+    // (덧씌우면 연출이 한 박자 늦게 따라와 타격 타이밍이 어긋난다).
+    cam.pos = followPos * wFollow + firstPos * wFirst + facePos * wFace;
+    cam.target = followTarget * wFollow + firstTarget * wFirst + faceTarget * wFace;
+
+    // 시야각도 같이 섞는다. 타격 직후 확 좁혀서 얼굴에 집중시킨다.
+    const float punchIn = inFace * (1.0f - outFace);
+    const float wantFov = 45.0f * wFollow
+        + firstPersonFov * wFirst
+        + impactFov * wFace;
+
+    cam.fovDeg = wantFov;
+    (void)punchIn;
+
+    ClampCameraInsideRoom(cam.pos, 0.15f);
+
+    // 연출이 끝나는 순간 3인칭으로 이어지도록, 마지막엔 추적 시점과 같아져 있다
+    cam.snapNext = false;
 }
 
 void ApplyCamera(const Camera& cam, int fbWidth, int fbHeight)

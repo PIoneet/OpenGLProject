@@ -1,6 +1,7 @@
 #include "Combat.h"
 #include "Robot.h"
 #include "Renderer.h"
+#include "Sound.h"
 
 namespace
 {
@@ -41,6 +42,20 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
     if (!GetActiveAttack(attacker, attackerParts, attack))
         return false;
 
+    // ---- 회피 성공 판정 (필살기 조건 4) ----
+    // 상대가 때리는 구간에 내가 회피 중이고 가까이 있었다면 "피했다" 로 친다.
+    // 실제로 맞았는지는 아래 겹침 검사가 따로 가린다.
+    {
+        glm::vec3 d = victim.pos - attacker.pos;
+        d.y = 0.0f;
+
+        if (victim.state == RobotActionState::Dodge && glm::dot(d, d) < 2.2f * 2.2f)
+        {
+            victim.dodgeSucceeded = true;
+            victim.dodgeCreditTimer = 1.5f;
+        }
+    }
+
     HitSphere body[2];
     const int count = GetBodyHitSpheres(victimParts, body);
 
@@ -54,7 +69,22 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
 
         attacker.attackHitDealt = true;
         ApplyDamage(victim, damage);
-        StartRobotHit(victim, attacker.pos, attack.knockSpeed);
+
+        // 묵직한 공격(어퍼컷 / 킥)은 경직이 아니라 쓰러뜨린다.
+        // 쓰러진 상대에게는 필살기 조건 1(밟기)이 성립한다.
+        const bool heavy = (attack.damage >= 12);
+
+        if (heavy || !victim.IsAlive())
+        {
+            StartRobotDown(victim, attacker.pos, attack.knockSpeed * 1.4f);
+            PlayGameSound(SoundId::HitHeavy);
+        }
+        else
+        {
+            StartRobotHit(victim, attacker.pos, attack.knockSpeed);
+            PlayGameSound(SoundId::HitLight);
+        }
+
         return true;
     }
 

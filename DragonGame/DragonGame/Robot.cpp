@@ -117,6 +117,259 @@ namespace
         r.rKneeX = Lerp(20.0f, 32.0f, s);
     }
 
+    // 쓰러짐 : 뒤로 넘어가 눕고, 시간이 지나면 일어난다.
+    // Down 은 "넘어지는 구간 -> 누워 있는 구간 -> 일어나는 구간" 셋으로 나뉜다.
+    const float downFallSec = 0.45f;
+    const float downLieSec = 1.30f;
+    const float downRiseSec = 0.70f;
+
+    void UpdateDownPose(Robot& r, float phase)   // phase : 0 넘어짐 ~ 1 완전히 누움
+    {
+        const float s = glm::clamp(phase, 0.0f, 1.0f);
+
+        // 허리를 뒤로 90도 가까이 젖혀 등으로 눕는다
+        r.torsoPitchX = Lerp(0.0f, -82.0f, s);
+        r.headPitch = Lerp(0.0f, 20.0f, s);
+        r.bodyBobY = Lerp(0.0f, -0.78f, s);      // 골반이 바닥 가까이 내려온다
+
+        r.lShoulderX = Lerp(-60.0f, 30.0f, s);   // 팔이 널브러진다
+        r.rShoulderX = Lerp(-45.0f, 25.0f, s);
+        r.lElbowX = Lerp(-85.0f, -15.0f, s);
+        r.rElbowX = Lerp(-100.0f, -20.0f, s);
+        r.lShoulderZ = Lerp(15.0f, 55.0f, s);
+        r.rShoulderZ = Lerp(-15.0f, -55.0f, s);
+
+        r.lHipX = Lerp(-15.0f, 70.0f, s);        // 다리가 접혀 올라간다
+        r.rHipX = Lerp(12.0f, 62.0f, s);
+        r.lKneeX = Lerp(20.0f, -55.0f, s);
+        r.rKneeX = Lerp(20.0f, -48.0f, s);
+    }
+
+    // 잡힌 쪽 : 팔이 들린 채 버둥거린다
+    void UpdateGrabbedPose(Robot& r, float t)
+    {
+        const float wobble = std::sin(t * 18.0f) * 4.0f;
+
+        r.torsoPitchX = 12.0f;
+        r.headPitch = -8.0f + wobble * 0.5f;
+        r.bodyBobY = -0.04f;
+
+        r.lShoulderX = -150.0f + wobble;    // 두 팔이 위로 들려 있다
+        r.rShoulderX = -150.0f - wobble;
+        r.lElbowX = -25.0f;
+        r.rElbowX = -25.0f;
+        r.lShoulderZ = 25.0f;
+        r.rShoulderZ = -25.0f;
+
+        r.lHipX = -8.0f + wobble;
+        r.rHipX = 8.0f - wobble;
+        r.lKneeX = 18.0f;
+        r.rKneeX = 18.0f;
+    }
+
+    // 잡고 있는 쪽 : 두 팔을 앞으로 뻗어 상대를 붙들고 있다
+    void UpdateGrabPose(Robot& r, float t)
+    {
+        const float breathe = std::sin(t * 6.0f) * 2.0f;
+
+        r.torsoPitchX = 8.0f;
+        r.headPitch = 4.0f;
+        r.bodyBobY = -0.02f;
+
+        r.lShoulderX = -95.0f + breathe;
+        r.rShoulderX = -95.0f - breathe;
+        r.lElbowX = -20.0f;
+        r.rElbowX = -20.0f;
+        r.lShoulderZ = 18.0f;
+        r.rShoulderZ = -18.0f;
+
+        r.lHipX = -12.0f;
+        r.rHipX = 10.0f;
+        r.lKneeX = 22.0f;
+        r.rKneeX = 22.0f;
+    }
+
+    // ---- 필살기 ----
+    // 네 종류 모두 같은 시점(specialImpactT)에 타격한다.
+    // 카메라 연출이 이 시점을 기준으로 1인칭 -> 얼굴 앞 으로 넘어가므로,
+    // 타이밍을 하나로 맞춰 두면 연출 코드가 단순해진다.
+    float SpecialDuration(SpecialKind kind)
+    {
+        switch (kind)
+        {
+        case SpecialKind::Stomp:    return 1.45f;
+        case SpecialKind::Throw:    return 1.70f;
+        case SpecialKind::WallSlam: return 1.80f;
+        case SpecialKind::ArmBreak: return 1.55f;
+        default:                    return 1.50f;
+        }
+    }
+
+    // 거는 쪽 자세
+    void UpdateUltimatePose(Robot& r, float t)
+    {
+        const float windUp = glm::clamp(t / specialImpactT, 0.0f, 1.0f);
+        const float strike = glm::clamp((t - specialImpactT) / 0.12f, 0.0f, 1.0f);
+        const float recover = glm::clamp((t - 0.80f) / 0.20f, 0.0f, 1.0f);
+
+        const float w = EaseOut(windUp);        // 천천히 모았다가
+        const float k = EaseIn(strike);         // 확 내리친다
+        const float back = EaseOut(recover);    // 자세를 푼다
+
+        switch (r.special)
+        {
+        case SpecialKind::Stomp:
+            // 오른 다리를 높이 들었다가 누워 있는 상대 얼굴로 내리찍는다
+            r.torsoPitchX = Lerp(Lerp(0.0f, -14.0f, w), 26.0f, k);
+            r.headPitch = Lerp(Lerp(0.0f, -6.0f, w), 30.0f, k);
+            r.bodyBobY = Lerp(Lerp(0.0f, 0.10f, w), -0.14f, k);
+            r.rHipX = Lerp(Lerp(12.0f, -98.0f, w), -34.0f, k);
+            r.rKneeX = Lerp(Lerp(20.0f, 72.0f, w), 8.0f, k);
+            r.rAnkleX = Lerp(-8.0f, 24.0f, k);
+            r.lHipX = Lerp(-15.0f, 6.0f, w);
+            r.lKneeX = Lerp(20.0f, 14.0f, w);
+            r.lShoulderX = Lerp(-60.0f, -22.0f, w);
+            r.rShoulderX = Lerp(-45.0f, -18.0f, w);
+            r.rFootScale = 1.0f + 2.0f * (k - k * k);   // 닿는 순간 발이 커진다
+            break;
+
+        case SpecialKind::Throw:
+            // 잡은 상대를 머리 위로 들어 올렸다가 앞쪽 바닥으로 엎어친다
+            r.torsoPitchX = Lerp(Lerp(0.0f, -26.0f, w), 62.0f, k);
+            r.torsoTwistY = Lerp(-20.0f, 28.0f, k);
+            r.headPitch = Lerp(Lerp(0.0f, -16.0f, w), 36.0f, k);
+            r.bodyBobY = Lerp(Lerp(0.0f, 0.12f, w), -0.22f, k);
+            r.lShoulderX = Lerp(Lerp(-60.0f, -168.0f, w), -32.0f, k);
+            r.rShoulderX = Lerp(Lerp(-45.0f, -168.0f, w), -32.0f, k);
+            r.lElbowX = Lerp(-85.0f, -12.0f, w);
+            r.rElbowX = Lerp(-100.0f, -12.0f, w);
+            r.lHipX = Lerp(Lerp(-15.0f, -26.0f, w), 18.0f, k);
+            r.rHipX = Lerp(Lerp(12.0f, -20.0f, w), 22.0f, k);
+            r.lKneeX = Lerp(20.0f, 42.0f, k);
+            r.rKneeX = Lerp(20.0f, 42.0f, k);
+            break;
+
+        case SpecialKind::WallSlam:
+            // 잡은 상태로 밀어붙여 상대 머리를 벽에 내리꽂는다
+            r.torsoPitchX = Lerp(Lerp(0.0f, -10.0f, w), 44.0f, k);
+            r.torsoRollZ = Lerp(0.0f, -16.0f, k);
+            r.headPitch = Lerp(0.0f, 22.0f, k);
+            r.bodyBobY = Lerp(Lerp(0.0f, 0.06f, w), -0.18f, k);
+            r.lShoulderX = Lerp(Lerp(-60.0f, -128.0f, w), -58.0f, k);
+            r.rShoulderX = Lerp(Lerp(-45.0f, -128.0f, w), -58.0f, k);
+            r.lElbowX = Lerp(-85.0f, -18.0f, w);
+            r.rElbowX = Lerp(-100.0f, -18.0f, w);
+            r.lHipX = Lerp(-15.0f, -34.0f, w);
+            r.rHipX = Lerp(12.0f, 30.0f, w);
+            r.lKneeX = Lerp(20.0f, 36.0f, w);
+            break;
+
+        case SpecialKind::ArmBreak:
+            // 피한 직후 상대 팔을 잡아 끌어내리고 다리로 꺾는다
+            r.torsoPitchX = Lerp(Lerp(0.0f, 16.0f, w), 52.0f, k);
+            r.torsoTwistY = Lerp(-20.0f, -62.0f, w);
+            r.pelvisTwistY = Lerp(0.0f, -34.0f, k);
+            r.headPitch = Lerp(6.0f, 30.0f, k);
+            r.bodyBobY = Lerp(Lerp(0.0f, -0.10f, w), -0.34f, k);
+            r.lShoulderX = Lerp(Lerp(-60.0f, -112.0f, w), -26.0f, k);
+            r.rShoulderX = Lerp(Lerp(-45.0f, -104.0f, w), -20.0f, k);
+            r.lElbowX = Lerp(-85.0f, -46.0f, w);
+            r.rElbowX = Lerp(-100.0f, -40.0f, w);
+            r.rHipX = Lerp(Lerp(12.0f, -72.0f, w), -16.0f, k);
+            r.rKneeX = Lerp(20.0f, 58.0f, w);
+            r.lHipX = Lerp(-15.0f, 24.0f, k);
+            r.lKneeX = Lerp(20.0f, 58.0f, k);
+            break;
+
+        default:
+            break;
+        }
+
+        // 복귀 구간에서 기본 가드 자세로 되돌린다
+        if (back > 0.0f)
+        {
+            r.torsoPitchX = Lerp(r.torsoPitchX, 0.0f, back);
+            r.torsoRollZ = Lerp(r.torsoRollZ, 0.0f, back);
+            r.torsoTwistY = Lerp(r.torsoTwistY, -20.0f, back);
+            r.pelvisTwistY = Lerp(r.pelvisTwistY, 0.0f, back);
+            r.headPitch = Lerp(r.headPitch, 0.0f, back);
+            r.bodyBobY = Lerp(r.bodyBobY, 0.0f, back);
+            r.lShoulderX = Lerp(r.lShoulderX, -60.0f, back);
+            r.rShoulderX = Lerp(r.rShoulderX, -45.0f, back);
+            r.lElbowX = Lerp(r.lElbowX, -85.0f, back);
+            r.rElbowX = Lerp(r.rElbowX, -100.0f, back);
+            r.lHipX = Lerp(r.lHipX, -15.0f, back);
+            r.rHipX = Lerp(r.rHipX, 12.0f, back);
+            r.lKneeX = Lerp(r.lKneeX, 20.0f, back);
+            r.rKneeX = Lerp(r.rKneeX, 20.0f, back);
+            r.rFootScale = Lerp(r.rFootScale, 1.0f, back);
+        }
+    }
+
+    // 당하는 쪽 자세
+    void UpdateSufferPose(Robot& r, float t)
+    {
+        const float k = glm::clamp((t - specialImpactT) / 0.14f, 0.0f, 1.0f);
+        const float hit = EaseIn(k);
+
+        switch (r.special)
+        {
+        case SpecialKind::Stomp:
+            // 이미 누워 있다. 밟히는 순간 머리가 꺾이고 몸이 튄다.
+            UpdateDownPose(r, 1.0f);
+            r.headPitch = Lerp(20.0f, 48.0f, hit);
+            r.bodyBobY = Lerp(-0.78f, -0.86f, hit);
+            r.torsoRollZ = Lerp(0.0f, 10.0f, hit);
+            break;
+
+        case SpecialKind::Throw:
+        {
+            // 들려 올라갔다가 바닥에 등부터 떨어진다
+            const float lift = EaseOut(glm::clamp(t / specialImpactT, 0.0f, 1.0f));
+            UpdateGrabbedPose(r, t);
+            r.torsoPitchX = Lerp(Lerp(12.0f, -40.0f, lift), -82.0f, hit);
+            r.bodyBobY = Lerp(Lerp(-0.04f, 0.95f, lift), -0.78f, hit);
+            r.headPitch = Lerp(-8.0f, 26.0f, hit);
+            r.lHipX = Lerp(-8.0f, 66.0f, hit);
+            r.rHipX = Lerp(8.0f, 58.0f, hit);
+            r.lKneeX = Lerp(18.0f, -50.0f, hit);
+            r.rKneeX = Lerp(18.0f, -50.0f, hit);
+            break;
+        }
+
+        case SpecialKind::WallSlam:
+            // 머리부터 벽에 처박힌다
+            UpdateGrabbedPose(r, t);
+            r.torsoPitchX = Lerp(12.0f, 70.0f, hit);
+            r.headPitch = Lerp(-8.0f, -40.0f, hit);
+            r.bodyBobY = Lerp(-0.04f, -0.30f, hit);
+            r.lShoulderX = Lerp(-150.0f, -40.0f, hit);
+            r.rShoulderX = Lerp(-150.0f, -40.0f, hit);
+            r.lKneeX = Lerp(18.0f, 64.0f, hit);
+            r.rKneeX = Lerp(18.0f, 64.0f, hit);
+            break;
+
+        case SpecialKind::ArmBreak:
+            // 팔이 꺾이며 주저앉는다
+            r.torsoPitchX = Lerp(0.0f, 58.0f, hit);
+            r.torsoTwistY = Lerp(-20.0f, 44.0f, hit);
+            r.headPitch = Lerp(0.0f, 34.0f, hit);
+            r.bodyBobY = Lerp(0.0f, -0.46f, hit);
+            r.lShoulderX = Lerp(-60.0f, -142.0f, hit);
+            r.lElbowX = Lerp(-85.0f, -6.0f, hit);
+            r.lShoulderZ = Lerp(15.0f, 52.0f, hit);
+            r.rShoulderX = Lerp(-45.0f, -8.0f, hit);
+            r.lHipX = Lerp(-15.0f, 42.0f, hit);
+            r.rHipX = Lerp(12.0f, 48.0f, hit);
+            r.lKneeX = Lerp(20.0f, 76.0f, hit);
+            r.rKneeX = Lerp(20.0f, 76.0f, hit);
+            break;
+
+        default:
+            break;
+        }
+    }
+
     void ChangeState(Robot& r, RobotActionState newState, float duration = 0.0f)
     {
         r.state = newState;
@@ -621,6 +874,13 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
 {
     r.stateTimer += dt;
 
+    if (r.dodgeCreditTimer > 0.0f)
+    {
+        r.dodgeCreditTimer -= dt;
+        if (r.dodgeCreditTimer <= 0.0f)
+            r.dodgeSucceeded = false;
+    }
+
     if (r.state != RobotActionState::Attack && r.comboWindowTimer > 0.0f)
     {
         r.comboWindowTimer -= dt;
@@ -713,9 +973,89 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
         break;
     }
 
-    // Down / Grab / Ultimate : 4단계에서 구현한다.
-    // 아직 자세가 없으므로, 시간이 끝나면(또는 duration 이 없으면 즉시) 기본 상태로 돌려보낸다.
-    // 이 안전장치가 없으면 한 번 들어갔을 때 영원히 빠져나오지 못한다.
+    case RobotActionState::Down:
+    {
+        // 넘어짐 -> 누워 있음 -> 일어남. 체력이 0 이면 일어나지 않는다.
+        r.pos += r.knockVel * dt;
+        r.knockVel -= r.knockVel * SmoothFactor(5.0f, dt);
+        ClampInsideRoom(r.pos, RobotSpec::bodyRadius);
+
+        const float tt = r.stateTimer;
+        if (tt < downFallSec)
+            UpdateDownPose(r, EaseIn(tt / downFallSec));
+        else if (tt < downFallSec + downLieSec || !r.IsAlive())
+            UpdateDownPose(r, 1.0f);
+        else
+            UpdateDownPose(r, 1.0f - EaseOut((tt - downFallSec - downLieSec) / downRiseSec));
+
+        if (r.IsAlive() && r.stateTimer >= r.stateDuration)
+        {
+            r.knockVel = glm::vec3(0.0f);
+            ResetCombatModifiers(r);
+            ChangeState(r, RobotActionState::IdleMove);
+        }
+        break;
+    }
+
+    case RobotActionState::Grab:
+        UpdateGrabPose(r, r.stateTimer);
+        // 오래 붙잡고 있을 수는 없다 (필살기를 쓰지 않으면 놓친다)
+        if (r.stateTimer >= r.stateDuration)
+        {
+            ResetCombatModifiers(r);
+            ChangeState(r, RobotActionState::IdleMove);
+        }
+        break;
+
+    case RobotActionState::Grabbed:
+        UpdateGrabbedPose(r, r.stateTimer);
+        if (r.stateTimer >= r.stateDuration)
+        {
+            ResetCombatModifiers(r);
+            ChangeState(r, RobotActionState::IdleMove);
+        }
+        break;
+
+    case RobotActionState::Ultimate:
+    {
+        const float t = (r.stateDuration > 0.0f)
+            ? glm::clamp(r.stateTimer / r.stateDuration, 0.0f, 1.0f) : 1.0f;
+
+        UpdateUltimatePose(r, t);
+
+        // 타격 판정 구간 (기본 공격과 같은 방식으로 Special 쪽이 읽는다)
+        r.isAttackActive = (t >= specialImpactT && t <= specialImpactT + 0.10f);
+
+        if (r.stateTimer >= r.stateDuration)
+        {
+            r.isAttackActive = false;
+            r.special = SpecialKind::None;
+            ResetCombatModifiers(r);
+            ChangeState(r, RobotActionState::IdleMove);
+        }
+        break;
+    }
+
+    case RobotActionState::Suffer:
+    {
+        const float t = (r.stateDuration > 0.0f)
+            ? glm::clamp(r.stateTimer / r.stateDuration, 0.0f, 1.0f) : 1.0f;
+
+        UpdateSufferPose(r, t);
+
+        if (r.stateTimer >= r.stateDuration)
+        {
+            // 필살기를 맞은 쪽은 바닥에 쓰러진 채로 끝난다
+            r.special = SpecialKind::None;
+            ResetCombatModifiers(r);
+            ChangeState(r, RobotActionState::Down,
+                downFallSec + downLieSec + downRiseSec);
+            r.stateTimer = downFallSec;     // 이미 누워 있으므로 넘어지는 구간은 건너뛴다
+        }
+        break;
+    }
+
+    // 혹시 빠뜨린 상태가 생겨도 영원히 갇히지 않도록 남겨 두는 안전장치
     default:
         if (r.stateDuration <= 0.0f || r.stateTimer >= r.stateDuration)
         {
@@ -881,6 +1221,110 @@ void ResolveBodyOverlap(Robot& a, Robot& b)
 void ApplyDamage(Robot& r, int amount)
 {
     r.hp = glm::max(r.hp - amount, 0);
+}
+
+void StartRobotDown(Robot& r, const glm::vec3& fromPos, float knockSpeed)
+{
+    glm::vec3 d = r.pos - fromPos;
+    d.y = 0.0f;
+
+    const float len = std::sqrt(d.x * d.x + d.z * d.z);
+    r.knockVel = (len > 1e-4f) ? (d / len) * knockSpeed
+                               : RobotForward(r) * -knockSpeed;
+
+    r.isAttackActive = false;
+    r.comboQueued = false;
+    r.comboStep = 0;
+    r.comboWindowTimer = 0.0f;
+
+    ResetCombatModifiers(r);
+    ChangeState(r, RobotActionState::Down, downFallSec + downLieSec + downRiseSec);
+}
+
+bool IsRobotDown(const Robot& r)
+{
+    // 넘어지는 중에는 아직 밟을 수 없다. 완전히 누운 뒤부터 필살기 대상이 된다.
+    return r.state == RobotActionState::Down && r.stateTimer >= downFallSec;
+}
+
+void StartRobotGrab(Robot& attacker, Robot& victim)
+{
+    ResetCombatModifiers(attacker);
+    ResetCombatModifiers(victim);
+
+    attacker.isAttackActive = false;
+    victim.knockVel = glm::vec3(0.0f);
+
+    ChangeState(attacker, RobotActionState::Grab, 2.2f);
+    ChangeState(victim, RobotActionState::Grabbed, 2.2f);
+}
+
+void ReleaseRobotGrab(Robot& attacker, Robot& victim)
+{
+    if (attacker.state == RobotActionState::Grab)
+    {
+        ResetCombatModifiers(attacker);
+        ChangeState(attacker, RobotActionState::IdleMove);
+    }
+    if (victim.state == RobotActionState::Grabbed)
+    {
+        ResetCombatModifiers(victim);
+        ChangeState(victim, RobotActionState::IdleMove);
+    }
+}
+
+bool IsRobotGrabbing(const Robot& r)
+{
+    return r.state == RobotActionState::Grab;
+}
+
+void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind)
+{
+    if (kind == SpecialKind::None) return;
+
+    // 서로 정면으로 마주 보게 맞춘다. 연출 중 자세가 어긋나 보이지 않게 하려면
+    // 두 로봇의 상대 위치를 여기서 한 번 확정해 두는 쪽이 안전하다.
+    glm::vec3 d = victim.pos - attacker.pos;
+    d.y = 0.0f;
+
+    const float len = std::sqrt(d.x * d.x + d.z * d.z);
+    const glm::vec3 dir = (len > 1e-4f) ? (d / len) : RobotForward(attacker);
+
+    attacker.yawDeg = glm::degrees(std::atan2(dir.x, dir.z));
+    victim.yawDeg = attacker.yawDeg + 180.0f;
+
+    // 밟기는 누운 상대 바로 옆, 나머지는 붙잡은 거리
+    const float gap = (kind == SpecialKind::Stomp) ? 0.80f : 1.00f;
+    attacker.pos = victim.pos - dir * gap;
+    ClampInsideRoom(attacker.pos, RobotSpec::bodyRadius);
+
+    attacker.knockVel = glm::vec3(0.0f);
+    victim.knockVel = glm::vec3(0.0f);
+
+    attacker.special = kind;
+    victim.special = kind;
+    attacker.attackHitDealt = false;
+    attacker.isAttackActive = false;
+    attacker.comboStep = 0;
+    attacker.comboQueued = false;
+    attacker.comboWindowTimer = 0.0f;
+    attacker.dodgeSucceeded = false;
+    attacker.dodgeCreditTimer = 0.0f;
+
+    const float duration = SpecialDuration(kind);
+    ResetCombatModifiers(attacker);
+    ResetCombatModifiers(victim);
+
+    ChangeState(attacker, RobotActionState::Ultimate, duration);
+    ChangeState(victim, RobotActionState::Suffer, duration);
+}
+
+float SpecialProgress(const Robot& r)
+{
+    if (r.state != RobotActionState::Ultimate || r.stateDuration <= 0.0f)
+        return -1.0f;
+
+    return glm::clamp(r.stateTimer / r.stateDuration, 0.0f, 1.0f);
 }
 
 bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out)

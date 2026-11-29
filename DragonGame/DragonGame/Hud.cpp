@@ -15,6 +15,19 @@ namespace
     const glm::vec3 enemyColor{ 0.85f, 0.25f, 0.30f };   // 적 체력
     const glm::vec3 dangerColor{ 0.95f, 0.70f, 0.15f };  // 30% 이하 경고색
 
+    // 필살기 종류별 표시 색 (제안서 조건표 순서)
+    glm::vec3 SpecialColor(SpecialKind kind)
+    {
+        switch (kind)
+        {
+        case SpecialKind::Stomp:    return glm::vec3(0.95f, 0.75f, 0.20f);  // 노랑 - 쓰러진 상대
+        case SpecialKind::Throw:    return glm::vec3(0.35f, 0.75f, 0.95f);  // 하늘 - 잡기
+        case SpecialKind::WallSlam: return glm::vec3(0.95f, 0.35f, 0.75f);  // 분홍 - 잡기 + 벽
+        case SpecialKind::ArmBreak: return glm::vec3(0.55f, 0.95f, 0.40f);  // 연두 - 회피 성공
+        default:                    return glm::vec3(0.0f);
+        }
+    }
+
     float HealthRatio(const Robot& r)
     {
         if (r.maxHp <= 0) return 0.0f;
@@ -41,7 +54,8 @@ namespace
     }
 }
 
-void DrawHud(const Robot& player, const Robot& enemy, int fbWidth, int fbHeight)
+void DrawHud(const Robot& player, const Robot& enemy,
+    SpecialKind specialReady, int fbWidth, int fbHeight)
 {
     const float w = static_cast<float>(fbWidth);
     const float h = static_cast<float>(fbHeight);
@@ -58,6 +72,16 @@ void DrawHud(const Robot& player, const Robot& enemy, int fbWidth, int fbHeight)
 
     // 오른쪽 = 적 (오른쪽으로 깎인다)
     DrawBar(w - margin - barW, top, barW, barH, HealthRatio(enemy), enemyColor, true);
+
+    // 필살기 조건이 성립하면 플레이어 바 아래에 띠를 띄운다 (K 로 발동)
+    if (specialReady != SpecialKind::None)
+    {
+        const float y = top + barH * 2.2f;
+        const float h2 = barH * 0.55f;
+
+        DrawUIRect(margin - 3.0f, y - 3.0f, barW * 0.5f + 6.0f, h2 + 6.0f, frameColor);
+        DrawUIRect(margin, y, barW * 0.5f, h2, SpecialColor(specialReady));
+    }
 
     EndUI();
 }

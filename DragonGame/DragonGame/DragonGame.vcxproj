@@ -140,6 +140,8 @@
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="Robot.cpp" />
     <ClCompile Include="Screenshot.cpp" />
+    <ClCompile Include="Sound.cpp" />
+    <ClCompile Include="Special.cpp" />
     <ClCompile Include="Stage.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -152,6 +154,8 @@
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="Robot.h" />
     <ClInclude Include="Screenshot.h" />
+    <ClInclude Include="Sound.h" />
+    <ClInclude Include="Special.h" />
     <ClInclude Include="Stage.h" />
   </ItemGroup>
   <ItemGroup>

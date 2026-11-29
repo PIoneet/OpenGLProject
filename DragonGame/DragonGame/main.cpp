@@ -13,6 +13,8 @@
 #include "Camera.h"
 #include "Stage.h"
 #include "Combat.h"
+#include "Special.h"
+#include "Sound.h"
 #include "Hud.h"
 #include "Screenshot.h"
 
@@ -46,6 +48,24 @@ namespace
 
     bool showHitboxes = false;               // F1 토글
 
+    // 적은 행동 트리 없이, 사거리 안에 들어오면 일정 간격으로 공격만 한다.
+    // 제안서의 "조건부 상황" - 플레이어가 회피(조건 4)를 시험할 상대가 필요하다.
+    float enemyAttackCooldown = 2.0f;
+    const float enemyAttackRange = 1.9f;
+    const float enemyAttackInterval = 2.4f;
+
+    SpecialKind specialReady = SpecialKind::None;
+
+    // 잡기/필살기 중에는 이동·밀어내기·추적회전을 멈춘다.
+    // 연출이 두 로봇의 위치를 직접 정하기 때문에, 그대로 두면 서로 싸운다.
+    bool IsScripted(const Robot& r)
+    {
+        return r.state == RobotActionState::Grab
+            || r.state == RobotActionState::Grabbed
+            || r.state == RobotActionState::Ultimate
+            || r.state == RobotActionState::Suffer;
+    }
+
     void FramebufferSizeCallback(GLFWwindow* /*window*/, int width, int height)
     {
         fbWidth = width;
@@ -73,20 +93,49 @@ namespace
             if (input.punchPressed) StartRobotPunch(player);
             if (input.kickPressed)  StartRobotKick(player);
             if (input.dodgePressed) StartRobotDodge(player);
+
+            // K : 조건이 맞으면 필살기, 아니면 잡기를 시도한다
+            if (input.specialPressed)
+            {
+                const SpecialKind started = TrySpecialOrGrab(player, enemy);
+                if (started != SpecialKind::None)
+                    std::cout << "필살기 발동 : " << SpecialName(started) << std::endl;
+                else if (IsRobotGrabbing(player))
+                    std::cout << "잡기 성공 (K 를 다시 누르면 필살기)" << std::endl;
+            }
             
             UpdateRobotMotion(player, input.move, input.turn, input.jumpPressed, dt);
 
             // 적은 제자리에 서서 플레이어를 바라본다. (행동 트리 없음 - 제안서대로)
             // 입력을 0 으로 줘서 중력과 스윙 감쇠만 돌린다.
             UpdateRobotMotion(enemy, glm::vec2(0.0f), 0.0f, false, dt);
-            FaceTowards(enemy, player.pos, enemyTurnSpeedDeg, dt);
+            if (!IsScripted(enemy) && !IsScripted(player))
+            {
+                FaceTowards(enemy, player.pos, enemyTurnSpeedDeg, dt);
 
-            // 몸통끼리 겹치면 서로 반씩 밀어낸다 (서로를 통과해 지나가지 않게)
-            ResolveBodyOverlap(player, enemy);
+                // 사거리 안이면 가끔 펀치를 낸다 -> 플레이어가 회피를 시험할 수 있다
+                enemyAttackCooldown -= dt;
+
+                glm::vec3 gap = player.pos - enemy.pos;
+                gap.y = 0.0f;
+
+                if (enemy.IsAlive() && player.IsAlive()
+                    && enemyAttackCooldown <= 0.0f
+                    && glm::dot(gap, gap) < enemyAttackRange * enemyAttackRange)
+                {
+                    StartRobotPunch(enemy);
+                    enemyAttackCooldown = enemyAttackInterval;
+                }
+
+                // 몸통끼리 겹치면 서로 반씩 밀어낸다 (서로를 통과해 지나가지 않게)
+                ResolveBodyOverlap(player, enemy);
+            }
+
+            // 잡기 유지 / 필살기 타격(피해 + 사운드)
+            UpdateSpecial(player, enemy, dt);
+
 
         }
-
-        // TODO(4단계) : input.specialPressed + 발동 조건 -> camera.mode 전환
 
         // 관절 행렬을 먼저 확정해야 카메라(1인칭 눈 위치)와 그리기, 히트박스가
         // 모두 같은 자세를 본다
@@ -98,7 +147,10 @@ namespace
         ResolveAttack(player, playerParts, enemy, enemyParts);
         ResolveAttack(enemy, enemyParts, player, playerParts);
 
-        UpdateCamera(camera, player, playerParts, dt);
+        // 지금 K 를 누르면 무엇이 나가는지 (HUD 표시용)
+        specialReady = EvaluateSpecial(player, enemy);
+
+        UpdateCamera(camera, player, playerParts, enemy, enemyParts, dt);
     }
 
     void Render()
@@ -109,7 +161,12 @@ namespace
         SetLightUniforms(StageLightPos(), StageLightColor());
 
         DrawStage();
-        DrawRobot(playerParts, PlayerPalette());
+
+        // 1인칭 구간에서는 플레이어 본인을 그리지 않는다.
+        // 카메라가 눈 위치에 있어서, 자기 팔다리가 화면을 통째로 가린다.
+        if (camera.firstPersonWeight < 0.75f)
+            DrawRobot(playerParts, PlayerPalette());
+
         DrawRobot(enemyParts, EnemyPalette());
 
         if (showHitboxes)
@@ -119,7 +176,7 @@ namespace
         }
 
         // UI 는 3D 를 다 그린 뒤에 (깊이 테스트를 끄고 맨 위에 올린다)
-        DrawHud(player, enemy, fbWidth, fbHeight);
+        DrawHud(player, enemy, specialReady, fbWidth, fbHeight);
     }
 
     void PrintControls()
@@ -131,7 +188,7 @@ namespace
             "  Left Shift      : 회피 스텝\n"
             "  <- / ->         : 방향 회전\n"
             "  Space           : 점프\n"
-            "  K               : 필살기 (구현 예정)\n"
+            "  K               : 잡기 / 필살기 (조건이 맞으면 발동)\n"
             "  F1              : 히트박스 표시 토글\n"
             "  F12             : 스크린샷 (shot_0001.bmp ...)\n"
             "  I               : 초기 상태로 리셋\n"
@@ -193,6 +250,8 @@ int main(int argc, char** argv)
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
 
+    InitSound();
+
     if (!InitRenderer("VS.glsl", "PS.glsl"))
     {
         std::cerr << "렌더러 초기화 실패!" << std::endl;
@@ -249,6 +308,7 @@ int main(int argc, char** argv)
     }
 
     ShutdownRenderer();
+    ShutdownSound();
     glfwDestroyWindow(window);
     glfwTerminate();
     return 0;
