@@ -175,7 +175,7 @@ root ─ pelvis ─ waist ─┬─ torso
 |---|---|
 | `Hit` | 0.34초 경직 + 지수 감쇠 넉백 + 움츠림. 공격/회피 중이어도 피격이 우선 |
 | `Down` | 넘어짐(0.45) → 누움(1.30) → 일어남(0.70). **체력 0 이면 일어나지 않는다** |
-| `Grab` / `Grabbed` | 최대 2.2초. 놓치면 자동 해제 |
+| `Grab` / `Grabbed` | `grabHoldRemain` 2.8초. 다 쓰면 자동 해제 |
 | `Ultimate` / `Suffer` | 필살기 거는 쪽 / 당하는 쪽. 끝나면 당한 쪽은 `Down` 으로 간다 |
 
 > ⚠️ `ChangeState(r, IdleMove)` 는 `stateDuration = 0` 이므로, 새 상태를 추가할 때
@@ -184,6 +184,25 @@ root ─ pelvis ─ waist ─┬─ torso
 
 > ⚠️ 잡기/필살기 중에는 `main.cpp` 의 `IsScripted()` 로 **이동·밀어내기·추적회전을 멈춘다.**
 > 연출이 두 로봇의 위치를 직접 정하기 때문에, 그대로 두면 `ResolveBodyOverlap` 과 싸운다.
+
+### 잡은 채로 때리기
+잡기를 **상태가 아니라 남은 시간(`grabHoldRemain`)으로** 관리한다. 때리는 동안 상태는
+`Attack` 으로 바뀌지만 잡기는 유지되어야 하기 때문이다.
+
+- `IsRobotGrabbing()` = `state == Grab` **또는** (`state == Attack` && `attackFromGrab`)
+  → 때리는 중에도 상대가 앞에 붙들려 있고, 필살기 조건 2/3 도 그대로 성립한다
+  (잡고 때리다가 `K` 로 엎어치기 캔슬이 된다).
+- 공격이 끝나면 `grabHoldRemain` 이 남아 있는 한 `Grab` 으로 **되돌아간다.**
+- 때리지 않는 쪽 팔은 붙든 자세로 덮어쓴다. 공격 자세가 양팔을 다 쓰기 때문에
+  그대로 두면 놓은 것처럼 보인다.
+- 잡은 상태에서는 킥 2타(360도 회전 하이킥)가 나가지 않는다. 붙든 채로 도는 건 말이 안 된다.
+
+**잡힌 쪽은 맞아도 `Hit` / `Down` 으로 보내지 않는다.** 그러면 잡기가 풀려 콤보가 끊긴다.
+대신 `ApplyGrabbedFlinch()` 로 `grabFlinch` 를 1 로 올리고, `UpdateGrabbedPose` 가
+그만큼 움찔하게 만든다 (`Combat.cpp` 의 `attackFromGrab` 분기).
+
+> ⚠️ `main.cpp` 의 `IsScripted()` 에 **잡고 때리는 중(`Attack` && `attackFromGrab`)도 포함**해야 한다.
+> 빠뜨리면 `ResolveBodyOverlap` 이 붙든 상대를 밀어내 버린다.
 
 ### `RobotParts` 가 스케일을 포함하지 않는 이유
 관절 행렬에 스케일을 넣으면 그 행렬로 손끝 좌표를 구할 수 없다. 그래서 `RobotParts` 는
@@ -227,6 +246,7 @@ root ─ pelvis ─ waist ─┬─ torso
 | `L` | 킥 2단 콤보 (돌려차기 → 360도 회전 하이킥) |
 | `Left Shift` | 회피 스텝 |
 | `K` | 조건이 맞으면 **필살기**, 아니면 **잡기** 시도 |
+| | 잡은 뒤 `J` / `L` 로 때리거나, `K` 로 필살기 |
 | `F1` | 히트박스 표시 토글 |
 | `F12` | 스크린샷 저장 (`shot_0001.bmp` …) |
 | `I` | 초기 상태로 리셋 |
@@ -275,6 +295,7 @@ root ─ pelvis ─ waist ─┬─ torso
 - [x] **카메라 연출**: 3인칭 → 1인칭 → 상대 얼굴 앞 → 3인칭, 가중치 혼합 + 시야각 변화
 - [x] 타격 사운드 (코드로 합성한 WAV)
 - [x] HUD 에 성립한 조건 표시
+- [x] 잡은 채로 J / L 로 때리기 (잡기 유지, 잡힌 쪽은 움찔만)
 - [ ] 필살기 5번 추가 (제안서 "추가 예정")
 
 ### 5단계 — 마무리

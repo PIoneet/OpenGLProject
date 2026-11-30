@@ -8,6 +8,11 @@ namespace
     const glm::vec3 bodyBoxColor{ 0.25f, 0.95f, 0.45f };    // 피격 판정 구 (초록)
     const glm::vec3 attackBoxColor{ 1.00f, 0.25f, 0.20f };  // 공격 판정 구 (빨강)
 
+    bool heavyEnough(const AttackHit& a)
+    {
+        return a.damage >= 12;
+    }
+
     bool SpheresOverlap(const HitSphere& a, const HitSphere& b)
     {
         const glm::vec3 d = a.center - b.center;
@@ -69,6 +74,15 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
 
         attacker.attackHitDealt = true;
         ApplyDamage(victim, damage);
+
+        // 잡은 채로 때린 경우 : 잡힘을 유지하고 움찔하기만 한다.
+        // 일반 피격처럼 Hit / Down 으로 보내면 잡기가 풀려 콤보가 끊긴다.
+        if (attacker.attackFromGrab && victim.state == RobotActionState::Grabbed)
+        {
+            ApplyGrabbedFlinch(victim);
+            PlayGameSound(heavyEnough(attack) ? SoundId::HitHeavy : SoundId::HitLight);
+            return true;
+        }
 
         // 묵직한 공격(어퍼컷 / 킥)은 경직이 아니라 쓰러뜨린다.
         // 쓰러진 상대에게는 필살기 조건 1(밟기)이 성립한다.

@@ -63,7 +63,10 @@ namespace
         return r.state == RobotActionState::Grab
             || r.state == RobotActionState::Grabbed
             || r.state == RobotActionState::Ultimate
-            || r.state == RobotActionState::Suffer;
+            || r.state == RobotActionState::Suffer
+            // 잡은 채로 때리는 동안에도 위치는 연출이 정한다.
+            // 여기서 빠지면 ResolveBodyOverlap 이 붙든 상대를 밀어내 버린다.
+            || (r.state == RobotActionState::Attack && r.attackFromGrab);
     }
 
     void FramebufferSizeCallback(GLFWwindow* /*window*/, int width, int height)
@@ -189,6 +192,7 @@ namespace
             "  <- / ->         : 방향 회전\n"
             "  Space           : 점프\n"
             "  K               : 잡기 / 필살기 (조건이 맞으면 발동)\n"
+            "                    잡은 뒤 J / L 로 때리거나 K 로 필살기\n"
             "  F1              : 히트박스 표시 토글\n"
             "  F12             : 스크린샷 (shot_0001.bmp ...)\n"
             "  I               : 초기 상태로 리셋\n"

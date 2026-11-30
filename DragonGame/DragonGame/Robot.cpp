@@ -145,14 +145,19 @@ namespace
         r.rKneeX = Lerp(20.0f, -48.0f, s);
     }
 
-    // 잡힌 쪽 : 팔이 들린 채 버둥거린다
+    // 잡힌 쪽 : 팔이 들린 채 버둥거린다. 맞으면 grabFlinch 만큼 움찔한다.
     void UpdateGrabbedPose(Robot& r, float t)
     {
         const float wobble = std::sin(t * 18.0f) * 4.0f;
+        const float f = glm::clamp(r.grabFlinch, 0.0f, 1.0f);
 
-        r.torsoPitchX = 12.0f;
-        r.headPitch = -8.0f + wobble * 0.5f;
-        r.bodyBobY = -0.04f;
+        // 맞은 직후엔 빠르게 떨린다
+        const float shake = std::sin(t * 60.0f) * 7.0f * f;
+
+        r.torsoPitchX = 12.0f + 16.0f * f + shake * 0.4f;
+        r.headPitch = -8.0f + wobble * 0.5f + 22.0f * f;
+        r.bodyBobY = -0.04f - 0.06f * f;
+        r.torsoRollZ = shake * 0.5f;
 
         r.lShoulderX = -150.0f + wobble;    // 두 팔이 위로 들려 있다
         r.rShoulderX = -150.0f - wobble;
@@ -832,6 +837,15 @@ void StartRobotPunch(Robot& r)
 {
     if (!r.onGround) return;
 
+    // 잡은 채로 때리기 : 잡기를 유지한 채 Attack 으로 들어간다
+    if (r.state == RobotActionState::Grab && r.grabHoldRemain > 0.0f)
+    {
+        const int nextStep = (r.attackType == 1) ? (r.comboStep % 3) + 1 : 1;
+        r.attackFromGrab = true;
+        BeginAttackStep(r, 1, nextStep);
+        return;
+    }
+
     if (r.state == RobotActionState::IdleMove)
     {
         const int nextStep = (r.attackType == 1 && r.comboWindowTimer > 0.0f) ? (r.comboStep % 3) + 1 : 1;
@@ -847,6 +861,15 @@ void StartRobotPunch(Robot& r)
 void StartRobotKick(Robot& r)
 {
     if (!r.onGround) return;
+
+    // 잡은 채로 차기. 360도 회전 하이킥(2타)은 상대를 붙든 채로는 말이 안 되므로
+    // 잡은 상태에서는 1타(돌려차기)만 나간다.
+    if (r.state == RobotActionState::Grab && r.grabHoldRemain > 0.0f)
+    {
+        r.attackFromGrab = true;
+        BeginAttackStep(r, 2, 1);
+        return;
+    }
 
     if (r.state == RobotActionState::IdleMove)
     {
@@ -873,6 +896,16 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
     bool jumpPressed, float dt)
 {
     r.stateTimer += dt;
+
+    // 잡고 있는 동안(때리는 중 포함) 남은 시간이 줄어든다
+    if (IsRobotGrabbing(r) && r.grabHoldRemain > 0.0f)
+        r.grabHoldRemain -= dt;
+
+    if (r.grabFlinch > 0.0f)
+    {
+        r.grabFlinch -= dt * 4.0f;
+        if (r.grabFlinch < 0.0f) r.grabFlinch = 0.0f;
+    }
 
     if (r.dodgeCreditTimer > 0.0f)
     {
@@ -942,6 +975,26 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
         r.yawDeg -= turnInput * (turnSpeedDeg * 0.25f) * dt;
         UpdateAttackPose(r, dt);
 
+        // 잡은 채로 때릴 때는, 때리지 않는 쪽 팔로 계속 붙들고 있게 한다.
+        // (공격 자세가 양팔을 모두 쓰므로 그대로 두면 놓은 것처럼 보인다)
+        if (r.attackFromGrab)
+        {
+            const AttackDef d = LookupAttack(r.attackType, r.comboStep);
+
+            if (d.useFoot || !d.left)       // 발차기이거나 오른손 공격 -> 왼팔이 붙든다
+            {
+                r.lShoulderX = -95.0f;
+                r.lElbowX = -20.0f;
+                r.lShoulderZ = 18.0f;
+            }
+            if (d.useFoot || d.left)        // 발차기이거나 왼손 공격 -> 오른팔이 붙든다
+            {
+                r.rShoulderX = -95.0f;
+                r.rElbowX = -20.0f;
+                r.rShoulderZ = -18.0f;
+            }
+        }
+
         if (r.comboQueued && (r.stateTimer / r.stateDuration >= 0.82f))
         {
             BeginAttackStep(r, r.attackType, r.comboStep + 1);
@@ -951,7 +1004,17 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
             r.isAttackActive = false;
             ResetCombatModifiers(r);
             r.comboWindowTimer = 0.45f;
-            ChangeState(r, RobotActionState::IdleMove);
+
+            // 잡기 시간이 남아 있으면 다시 붙든 자세로 돌아간다
+            if (r.attackFromGrab && r.grabHoldRemain > 0.0f)
+            {
+                ChangeState(r, RobotActionState::Grab);
+            }
+            else
+            {
+                r.attackFromGrab = false;
+                ChangeState(r, RobotActionState::IdleMove);
+            }
         }
         break;
 
@@ -999,9 +1062,10 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
 
     case RobotActionState::Grab:
         UpdateGrabPose(r, r.stateTimer);
-        // 오래 붙잡고 있을 수는 없다 (필살기를 쓰지 않으면 놓친다)
-        if (r.stateTimer >= r.stateDuration)
+        // 오래 붙잡고 있을 수는 없다. 남은 시간은 때리는 동안에도 계속 줄어든다.
+        if (r.grabHoldRemain <= 0.0f)
         {
+            r.attackFromGrab = false;
             ResetCombatModifiers(r);
             ChangeState(r, RobotActionState::IdleMove);
         }
@@ -1253,14 +1317,29 @@ void StartRobotGrab(Robot& attacker, Robot& victim)
     ResetCombatModifiers(victim);
 
     attacker.isAttackActive = false;
-    victim.knockVel = glm::vec3(0.0f);
+    attacker.attackFromGrab = false;
+    attacker.grabHoldRemain = 2.8f;     // 이 시간 안에 때리거나 필살기를 걸어야 한다
 
-    ChangeState(attacker, RobotActionState::Grab, 2.2f);
-    ChangeState(victim, RobotActionState::Grabbed, 2.2f);
+    victim.knockVel = glm::vec3(0.0f);
+    victim.grabFlinch = 0.0f;
+
+    ChangeState(attacker, RobotActionState::Grab);
+    // 잡힌 쪽은 스스로 풀려나지 않는다. 푸는 것은 잡은 쪽 사정이라
+    // UpdateSpecial 이 ReleaseRobotGrab 으로 정리한다.
+    ChangeState(victim, RobotActionState::Grabbed, 999.0f);
+}
+
+void ApplyGrabbedFlinch(Robot& r)
+{
+    r.grabFlinch = 1.0f;
 }
 
 void ReleaseRobotGrab(Robot& attacker, Robot& victim)
 {
+    attacker.grabHoldRemain = 0.0f;
+    attacker.attackFromGrab = false;
+    victim.grabFlinch = 0.0f;
+
     if (attacker.state == RobotActionState::Grab)
     {
         ResetCombatModifiers(attacker);
@@ -1275,7 +1354,10 @@ void ReleaseRobotGrab(Robot& attacker, Robot& victim)
 
 bool IsRobotGrabbing(const Robot& r)
 {
-    return r.state == RobotActionState::Grab;
+    // 잡은 채로 때리는 동안(Attack)에도 "잡고 있는" 상태로 친다.
+    // 그래야 상대가 앞에 붙들려 있고, 필살기 조건 2/3 도 그대로 성립한다.
+    return r.state == RobotActionState::Grab
+        || (r.state == RobotActionState::Attack && r.attackFromGrab);
 }
 
 void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind)
@@ -1310,6 +1392,9 @@ void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind)
     attacker.comboWindowTimer = 0.0f;
     attacker.dodgeSucceeded = false;
     attacker.dodgeCreditTimer = 0.0f;
+    attacker.attackFromGrab = false;
+    attacker.grabHoldRemain = 0.0f;
+    victim.grabFlinch = 0.0f;
 
     const float duration = SpecialDuration(kind);
     ResetCombatModifiers(attacker);

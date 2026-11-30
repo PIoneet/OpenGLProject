@@ -146,6 +146,13 @@ struct Robot
     // 피격 넉백 속도 (Hit 상태에서 감쇠하며 밀려난다)
     glm::vec3 knockVel{ 0.0f };
 
+    // ---- 잡은 채로 때리기 ----
+    // 잡기는 "상태" 가 아니라 "남은 시간" 으로 관리한다.
+    // 때리는 동안에는 상태가 Attack 으로 바뀌지만 잡기는 그대로 유지되어야 하기 때문이다.
+    bool  attackFromGrab{ false };   // 지금 공격이 잡은 상태에서 나간 것인가
+    float grabHoldRemain{ 0.0f };    // 더 붙잡고 있을 수 있는 시간
+    float grabFlinch{ 0.0f };        // 잡힌 쪽이 맞은 직후 움찔하는 양 (1 -> 0 으로 감쇠)
+
     // ---- 필살기 / 잡기 ----
     SpecialKind special{ SpecialKind::None };   // 진행 중인 필살기 종류
     float downLieTimer{ 0.0f };                 // Down 상태에서 누워 있는 시간
@@ -238,7 +245,12 @@ void StartRobotHit(Robot& r, const glm::vec3& fromPos, float knockSpeed);
 void StartRobotDown(Robot& r, const glm::vec3& fromPos, float knockSpeed);
 bool IsRobotDown(const Robot& r);       // 필살기 조건 1 판정에 쓴다
 
+// 잡힌 상태에서 맞았을 때. 잡힘은 유지한 채 움찔하기만 한다.
+// (일반 피격처럼 Hit 상태로 보내면 잡기가 풀려 버린다)
+void ApplyGrabbedFlinch(Robot& r);
+
 // 잡기 : 잡은 쪽은 Grab, 잡힌 쪽은 Grabbed 가 된다.
+// 잡은 채로 J / L 을 누르면 Attack 으로 갔다가 다시 Grab 으로 돌아온다.
 void StartRobotGrab(Robot& attacker, Robot& victim);
 void ReleaseRobotGrab(Robot& attacker, Robot& victim);
 bool IsRobotGrabbing(const Robot& r);   // 필살기 조건 2, 3 판정에 쓴다
