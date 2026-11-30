@@ -203,8 +203,8 @@ namespace
         switch (kind)
         {
         case SpecialKind::Stomp:    return 1.45f;
-        case SpecialKind::Throw:    return 1.70f;
-        case SpecialKind::WallSlam: return 1.80f;
+        case SpecialKind::KneeStrike: return 1.50f;
+        case SpecialKind::WallSlam: return 1.70f;
         case SpecialKind::ArmBreak: return 1.55f;
         default:                    return 1.50f;
         }
@@ -238,35 +238,60 @@ namespace
             r.rFootScale = 1.0f + 2.0f * (k - k * k);   // 닿는 순간 발이 커진다
             break;
 
-        case SpecialKind::Throw:
-            // 잡은 상대를 머리 위로 들어 올렸다가 앞쪽 바닥으로 엎어친다
-            r.torsoPitchX = Lerp(Lerp(0.0f, -26.0f, w), 62.0f, k);
-            r.torsoTwistY = Lerp(-20.0f, 28.0f, k);
-            r.headPitch = Lerp(Lerp(0.0f, -16.0f, w), 36.0f, k);
-            r.bodyBobY = Lerp(Lerp(0.0f, 0.12f, w), -0.22f, k);
-            r.lShoulderX = Lerp(Lerp(-60.0f, -168.0f, w), -32.0f, k);
-            r.rShoulderX = Lerp(Lerp(-45.0f, -168.0f, w), -32.0f, k);
-            r.lElbowX = Lerp(-85.0f, -12.0f, w);
-            r.rElbowX = Lerp(-100.0f, -12.0f, w);
-            r.lHipX = Lerp(Lerp(-15.0f, -26.0f, w), 18.0f, k);
-            r.rHipX = Lerp(Lerp(12.0f, -20.0f, w), 22.0f, k);
-            r.lKneeX = Lerp(20.0f, 42.0f, k);
-            r.rKneeX = Lerp(20.0f, 42.0f, k);
+        case SpecialKind::KneeStrike:
+            // 상체는 상대를 붙든 채 거의 움직이지 않는다.
+            // 공격은 전부 하체 - 오른 무릎을 끌어올려 복부를 찍는다.
+            // (붙든 자세에서 상체를 크게 비틀면 상대를 놓은 것처럼 보인다)
+            r.torsoTwistY = 0.0f;                                   // 비틀지 않는다
+            r.torsoRollZ = 0.0f;
+            r.torsoPitchX = Lerp(Lerp(0.0f, 4.0f, w), 12.0f, k);    // 끌어내리는 정도만
+            r.headPitch = Lerp(Lerp(0.0f, 6.0f, w), 16.0f, k);
+            r.bodyBobY = Lerp(Lerp(0.0f, -0.05f, w), 0.08f, k);     // 눌렀다가 솟구친다
+
+            // 두 팔은 붙든 자세 그대로. 찍는 순간 상대를 아래로 끌어당긴다.
+            r.lShoulderX = Lerp(-95.0f, -78.0f, k);
+            r.rShoulderX = Lerp(-95.0f, -78.0f, k);
+            r.lElbowX = Lerp(-20.0f, -30.0f, k);
+            r.rElbowX = Lerp(-20.0f, -30.0f, k);
+            r.lShoulderZ = 18.0f;
+            r.rShoulderZ = -18.0f;
+
+            // 오른 무릎 : 뒤로 당겼다가(w) 앞위로 꽂는다(k)
+            //   hipX 음수 = 허벅지가 앞으로, kneeX 양수 = 종아리가 뒤로 접힘
+            //   둘을 합치면 무릎이 앞위를 향한다
+            // -102 면 무릎이 엉덩이 높이(0.98)에 머문다. 더 끌어올려 복부(1.2~1.3)를 찍는다.
+            r.rHipX = Lerp(Lerp(12.0f, 34.0f, w), -124.0f, k);
+            r.rKneeX = Lerp(Lerp(20.0f, 44.0f, w), 122.0f, k);
+            r.rAnkleX = Lerp(-8.0f, 20.0f, k);
+
+            // 왼다리는 축. 찍는 순간 펴면서 몸을 밀어 올린다.
+            r.lHipX = Lerp(Lerp(-15.0f, -8.0f, w), -2.0f, k);
+            r.lKneeX = Lerp(Lerp(20.0f, 26.0f, w), 8.0f, k);
+            r.lAnkleX = Lerp(-5.0f, -18.0f, k);
             break;
 
         case SpecialKind::WallSlam:
-            // 잡은 상태로 밀어붙여 상대 머리를 벽에 내리꽂는다
-            r.torsoPitchX = Lerp(Lerp(0.0f, -10.0f, w), 44.0f, k);
-            r.torsoRollZ = Lerp(0.0f, -16.0f, k);
-            r.headPitch = Lerp(0.0f, 22.0f, k);
-            r.bodyBobY = Lerp(Lerp(0.0f, 0.06f, w), -0.18f, k);
-            r.lShoulderX = Lerp(Lerp(-60.0f, -128.0f, w), -58.0f, k);
-            r.rShoulderX = Lerp(Lerp(-45.0f, -128.0f, w), -58.0f, k);
-            r.lElbowX = Lerp(-85.0f, -18.0f, w);
-            r.rElbowX = Lerp(-100.0f, -18.0f, w);
-            r.lHipX = Lerp(-15.0f, -34.0f, w);
-            r.rHipX = Lerp(12.0f, 30.0f, w);
-            r.lKneeX = Lerp(20.0f, 36.0f, w);
+            // 상체는 붙든 채로 두고, 다리로 밀어붙여 벽에 처박은 뒤 무릎으로 마무리한다.
+            r.torsoTwistY = 0.0f;
+            r.torsoRollZ = 0.0f;
+            r.torsoPitchX = Lerp(Lerp(0.0f, 8.0f, w), 16.0f, k);    // 미는 만큼만 기운다
+            r.headPitch = Lerp(0.0f, 12.0f, k);
+            r.bodyBobY = Lerp(Lerp(0.0f, -0.08f, w), 0.04f, k);
+
+            // 팔은 벽 쪽으로 밀어 올린다 (붙든 모양은 유지)
+            r.lShoulderX = Lerp(-95.0f, -122.0f, k);
+            r.rShoulderX = Lerp(-95.0f, -122.0f, k);
+            r.lElbowX = Lerp(-20.0f, -12.0f, k);
+            r.rElbowX = Lerp(-20.0f, -12.0f, k);
+            r.lShoulderZ = 18.0f;
+            r.rShoulderZ = -18.0f;
+
+            // 앞다리로 깊게 파고들고(w), 뒷다리 무릎으로 찍는다(k)
+            r.lHipX = Lerp(Lerp(-15.0f, -58.0f, w), -34.0f, k);
+            r.lKneeX = Lerp(Lerp(20.0f, 52.0f, w), 30.0f, k);
+            r.rHipX = Lerp(Lerp(12.0f, 46.0f, w), -82.0f, k);
+            r.rKneeX = Lerp(Lerp(20.0f, 16.0f, w), 106.0f, k);
+            r.rAnkleX = Lerp(-8.0f, 16.0f, k);
             break;
 
         case SpecialKind::ArmBreak:
@@ -327,31 +352,35 @@ namespace
             r.torsoRollZ = Lerp(0.0f, 10.0f, hit);
             break;
 
-        case SpecialKind::Throw:
+        case SpecialKind::KneeStrike:
         {
-            // 들려 올라갔다가 바닥에 등부터 떨어진다
-            const float lift = EaseOut(glm::clamp(t / specialImpactT, 0.0f, 1.0f));
+            // 붙들린 채 아래로 끌려 내려오다가(pull) 무릎에 복부를 찍혀 접힌다(hit)
+            const float pull = EaseOut(glm::clamp(t / specialImpactT, 0.0f, 1.0f));
             UpdateGrabbedPose(r, t);
-            r.torsoPitchX = Lerp(Lerp(12.0f, -40.0f, lift), -82.0f, hit);
-            r.bodyBobY = Lerp(Lerp(-0.04f, 0.95f, lift), -0.78f, hit);
-            r.headPitch = Lerp(-8.0f, 26.0f, hit);
-            r.lHipX = Lerp(-8.0f, 66.0f, hit);
-            r.rHipX = Lerp(8.0f, 58.0f, hit);
-            r.lKneeX = Lerp(18.0f, -50.0f, hit);
-            r.rKneeX = Lerp(18.0f, -50.0f, hit);
+
+            // 너무 깊게 접으면 머리가 몸통 뒤로 숨어 카메라에 안 잡힌다
+            r.torsoPitchX = Lerp(Lerp(12.0f, 20.0f, pull), 42.0f, hit);
+            r.bodyBobY = Lerp(Lerp(-0.04f, -0.10f, pull), 0.04f, hit);
+            r.headPitch = Lerp(-8.0f, 24.0f, hit);
+            r.lShoulderX = Lerp(-150.0f, -84.0f, hit);     // 들렸던 팔이 떨어진다
+            r.rShoulderX = Lerp(-150.0f, -84.0f, hit);
+            r.lHipX = Lerp(-8.0f, 36.0f, hit);             // 다리가 접히며 주저앉는다
+            r.rHipX = Lerp(8.0f, 32.0f, hit);
+            r.lKneeX = Lerp(18.0f, 64.0f, hit);
+            r.rKneeX = Lerp(18.0f, 64.0f, hit);
             break;
         }
 
         case SpecialKind::WallSlam:
-            // 머리부터 벽에 처박힌다
+            // 등이 벽에 부딪혀 젖혀졌다가 무릎에 찍혀 접힌다
             UpdateGrabbedPose(r, t);
-            r.torsoPitchX = Lerp(12.0f, 70.0f, hit);
-            r.headPitch = Lerp(-8.0f, -40.0f, hit);
-            r.bodyBobY = Lerp(-0.04f, -0.30f, hit);
-            r.lShoulderX = Lerp(-150.0f, -40.0f, hit);
-            r.rShoulderX = Lerp(-150.0f, -40.0f, hit);
-            r.lKneeX = Lerp(18.0f, 64.0f, hit);
-            r.rKneeX = Lerp(18.0f, 64.0f, hit);
+            r.torsoPitchX = Lerp(12.0f, -26.0f, hit);
+            r.headPitch = Lerp(-8.0f, -30.0f, hit);
+            r.bodyBobY = Lerp(-0.04f, -0.20f, hit);
+            r.lShoulderX = Lerp(-150.0f, -56.0f, hit);
+            r.rShoulderX = Lerp(-150.0f, -56.0f, hit);
+            r.lKneeX = Lerp(18.0f, 58.0f, hit);
+            r.rKneeX = Lerp(18.0f, 58.0f, hit);
             break;
 
         case SpecialKind::ArmBreak:

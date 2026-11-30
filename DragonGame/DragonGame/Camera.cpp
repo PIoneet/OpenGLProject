@@ -28,12 +28,18 @@ namespace
     const float toFaceStart = 0.52f, toFaceEnd = 0.62f;     // 1인칭 -> 얼굴 앞
     const float toBackStart = 0.86f, toBackEnd = 1.00f;     // 얼굴 앞 -> 3인칭
 
-    const float faceDist = 1.05f;    // 상대 얼굴에서 카메라까지
-    const float faceSide = 0.55f;    // 정면으로 박으면 답답해서 살짝 비껴 선다
-    const float faceLift = 0.22f;
+    // 상대 얼굴 앞 시점의 오프셋.
+    // 잡고 거는 필살기는 두 로봇이 1.0 도 안 떨어져 있다. 정면으로 많이 빼면
+    // 카메라가 때리는 쪽 몸 안으로 들어가 자기 몸만 찍힌다.
+    // 그래서 정면은 조금만, 옆으로 크게 비껴서 3/4 각도로 잡는다.
+    // 육면체 로봇은 몸통이 두꺼워서 얼굴에 너무 붙이면 몸통만 화면을 채운다.
+    // 머리에서 약 2.1 떨어진 3/4 상단 각도가 얼굴과 자세가 함께 읽힌다.
+    const float faceFront = 0.90f;
+    const float faceSide = 1.70f;
+    const float faceLift = 0.80f;
 
     const float firstPersonFov = 58.0f;   // 1인칭은 시야를 넓혀 속도감을 준다
-    const float impactFov = 36.0f;        // 타격 순간엔 좁혀서 얼굴에 집중시킨다
+    const float impactFov = 42.0f;        // 타격 순간엔 좁혀서 얼굴에 집중시킨다
 
     // 0 -> 1 로 부드럽게 올라가는 램프 (양 끝에서 기울기가 0 이라 이어붙여도 안 튄다)
     float SmoothRamp(float x, float a, float b)
@@ -62,11 +68,22 @@ namespace
     }
 
     // ---- 1인칭 : 플레이어의 눈에서 상대를 본다 ----
+    const float minViewDist = 1.30f;   // 피사체가 이보다 가까우면 뒤로 물린다
+
     void FirstPersonShot(const RobotParts& playerParts, const glm::vec3& victimHead,
         glm::vec3& outPos, glm::vec3& outTarget)
     {
         outPos = RobotEyePos(playerParts);
         outTarget = victimHead;
+
+        // 잡고 거는 필살기는 상대가 코앞에 있어서, 눈 위치 그대로면
+        // 화면이 상대 몸통으로 꽉 차 아무것도 안 보인다.
+        // 모자란 거리만큼만 시선 반대로 물러난다 (1인칭 느낌은 유지된다).
+        const glm::vec3 toVictim = victimHead - outPos;
+        const float dist = glm::length(toVictim);
+
+        if (dist > 1e-4f && dist < minViewDist)
+            outPos -= (toVictim / dist) * (minViewDist - dist);
 
         ClampCameraInsideRoom(outPos, 0.15f);
     }
@@ -80,7 +97,7 @@ namespace
         const glm::vec3 side{ -forward.z, 0.0f, forward.x };
 
         outPos = victimHead
-            + forward * faceDist
+            + forward * faceFront
             + side * faceSide
             + glm::vec3(0.0f, faceLift, 0.0f);
 

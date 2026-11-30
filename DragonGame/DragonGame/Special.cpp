@@ -20,7 +20,7 @@ namespace
         switch (kind)
         {
         case SpecialKind::Stomp:    return 22;
-        case SpecialKind::Throw:    return 28;
+        case SpecialKind::KneeStrike:    return 28;
         case SpecialKind::WallSlam: return 35;
         case SpecialKind::ArmBreak: return 30;
         default:                    return 0;
@@ -32,8 +32,7 @@ namespace
         switch (kind)
         {
         case SpecialKind::WallSlam:
-        case SpecialKind::Throw:
-            return SoundId::Slam;       // 바닥/벽에 처박는 묵직한 소리
+            return SoundId::Slam;       // 벽에 처박는 묵직한 소리
         default:
             return SoundId::HitHeavy;
         }
@@ -61,7 +60,7 @@ SpecialKind EvaluateSpecial(const Robot& attacker, const Robot& victim)
             return SpecialKind::WallSlam;
 
         // 조건 2 : 잡은 상태
-        return SpecialKind::Throw;
+        return SpecialKind::KneeStrike;
     }
 
     // 조건 4 : 직전에 상대 공격을 회피했음
@@ -164,8 +163,8 @@ const char* SpecialName(SpecialKind kind)
     switch (kind)
     {
     case SpecialKind::Stomp:    return "밟기 (상대가 쓰러짐)";
-    case SpecialKind::Throw:    return "엎어치기 (잡은 상태)";
-    case SpecialKind::WallSlam: return "벽에 내리꽂기 (잡은 상태 + 벽)";
+    case SpecialKind::KneeStrike: return "무릎차기 (잡은 상태)";
+    case SpecialKind::WallSlam:   return "벽에 밀어붙여 무릎 (잡은 상태 + 벽)";
     case SpecialKind::ArmBreak: return "팔 꺾기 (회피 성공)";
     default:                    return "없음";
     }

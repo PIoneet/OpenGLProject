@@ -21,7 +21,7 @@ namespace
         switch (kind)
         {
         case SpecialKind::Stomp:    return glm::vec3(0.95f, 0.75f, 0.20f);  // 노랑 - 쓰러진 상대
-        case SpecialKind::Throw:    return glm::vec3(0.35f, 0.75f, 0.95f);  // 하늘 - 잡기
+        case SpecialKind::KneeStrike:    return glm::vec3(0.35f, 0.75f, 0.95f);  // 하늘 - 잡기
         case SpecialKind::WallSlam: return glm::vec3(0.95f, 0.35f, 0.75f);  // 분홍 - 잡기 + 벽
         case SpecialKind::ArmBreak: return glm::vec3(0.55f, 0.95f, 0.40f);  // 연두 - 회피 성공
         default:                    return glm::vec3(0.0f);
