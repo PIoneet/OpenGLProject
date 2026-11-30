@@ -58,16 +58,20 @@ namespace
         r.torsoPitchX = 0.0f;
         r.torsoRollZ = 0.0f;
         r.headPitch = 0.0f;
+        r.lShoulderZ = 15.0f;
+        r.rShoulderZ = -15.0f;
         r.lHipZ = 0.0f;
         r.rHipZ = 0.0f;
+        r.lAnkleX = -5.0f;
+        r.rAnkleX = -8.0f;
         r.lFistScale = 1.0f;
         r.rFistScale = 1.0f;
+        r.lFootScale = 1.0f;
         r.rFootScale = 1.0f;
     }
 
     // ---- 공격 1타의 판정 정보 (모션과 한 파일에 둔다) ----
     // 어느 손/발로 때리는지, 구 반지름, 피해량, 넉백 속도.
-    // 모션을 바꾸면 이 표도 같이 고쳐야 판정이 맞는다.
     struct AttackDef
     {
         bool  useFoot;      // false = 주먹, true = 발
@@ -79,15 +83,21 @@ namespace
 
     AttackDef LookupAttack(int type, int step)
     {
-        if (type == 1)                                  // 펀치 3단
+        if (type == 1)                                  // 펀치 4단
         {
             if (step == 1) return { false, true,  0.22f,  4, 2.0f };   // 1타 왼손 잽
             if (step == 2) return { false, false, 0.24f,  7, 3.0f };   // 2타 오른손 스트레이트
-            return             { false, false, 0.26f, 12, 4.5f };      // 3타 어퍼컷
+            if (step == 3) return { false, false, 0.26f, 12, 4.5f };   // 3타 오른손 어퍼컷
+            return             { false, true,  0.28f, 15, 5.5f };      // 4타 360도 스피닝 백피스트 (왼주먹)
         }
-                                                        // 킥 2단
-        if (step == 1)     return { true,  false, 0.28f, 10, 4.0f };   // 1타 오른발 돌려차기
-        return                 { true,  false, 0.30f, 16, 6.0f };      // 2타 360도 하이킥
+        if (type == 2)                                  // 킥 3단
+        {
+            if (step == 1) return { true,  false, 0.28f, 10, 4.0f };   // 1타 오른발 돌려차기
+            if (step == 2) return { true,  false, 0.30f, 16, 6.0f };   // 2타 360도 회전 하이킥
+            return             { true,  true,  0.32f, 18, 6.5f };      // 3타 도약 왼발 내려찍기 (왼발)
+        }
+        // type == 3 : 파생 강공격 - 도약 양손 해머 슬램 (GetActiveAttack 에서 양주먹 중앙 사용)
+        return                 { false, false, 0.36f, 20, 7.0f };
     }
 
     // 맞는 순간 움츠렸다가 풀리는 자세
@@ -97,16 +107,15 @@ namespace
         const float t = (r.stateDuration > 0.0f)
             ? glm::clamp(r.stateTimer / r.stateDuration, 0.0f, 1.0f) : 1.0f;
 
-        // 앞 25% 에 확 움츠리고, 나머지 75% 동안 천천히 돌아온다
         const float s = (t < 0.25f) ? EaseOut(t / 0.25f)
-                                    : 1.0f - EaseIn((t - 0.25f) / 0.75f);
+            : 1.0f - EaseIn((t - 0.25f) / 0.75f);
 
-        r.torsoPitchX = Lerp(0.0f, 18.0f, s);     // 허리를 접는다
+        r.torsoPitchX = Lerp(0.0f, 18.0f, s);
         r.torsoRollZ = Lerp(0.0f, -8.0f, s);
-        r.headPitch = Lerp(0.0f, 14.0f, s);       // 고개가 꺾인다
-        r.bodyBobY = Lerp(0.0f, -0.06f, s);       // 살짝 주저앉는다
+        r.headPitch = Lerp(0.0f, 14.0f, s);
+        r.bodyBobY = Lerp(0.0f, -0.06f, s);
 
-        r.lShoulderX = Lerp(-60.0f, -35.0f, s);   // 팔 가드가 풀린다
+        r.lShoulderX = Lerp(-60.0f, -35.0f, s);
         r.rShoulderX = Lerp(-45.0f, -25.0f, s);
         r.lElbowX = Lerp(-85.0f, -60.0f, s);
         r.rElbowX = Lerp(-100.0f, -70.0f, s);
@@ -118,28 +127,26 @@ namespace
     }
 
     // 쓰러짐 : 뒤로 넘어가 눕고, 시간이 지나면 일어난다.
-    // Down 은 "넘어지는 구간 -> 누워 있는 구간 -> 일어나는 구간" 셋으로 나뉜다.
     const float downFallSec = 0.45f;
     const float downLieSec = 1.30f;
     const float downRiseSec = 0.70f;
 
-    void UpdateDownPose(Robot& r, float phase)   // phase : 0 넘어짐 ~ 1 완전히 누움
+    void UpdateDownPose(Robot& r, float phase)
     {
         const float s = glm::clamp(phase, 0.0f, 1.0f);
 
-        // 허리를 뒤로 90도 가까이 젖혀 등으로 눕는다
         r.torsoPitchX = Lerp(0.0f, -82.0f, s);
         r.headPitch = Lerp(0.0f, 20.0f, s);
-        r.bodyBobY = Lerp(0.0f, -0.78f, s);      // 골반이 바닥 가까이 내려온다
+        r.bodyBobY = Lerp(0.0f, -0.78f, s);
 
-        r.lShoulderX = Lerp(-60.0f, 30.0f, s);   // 팔이 널브러진다
+        r.lShoulderX = Lerp(-60.0f, 30.0f, s);
         r.rShoulderX = Lerp(-45.0f, 25.0f, s);
         r.lElbowX = Lerp(-85.0f, -15.0f, s);
         r.rElbowX = Lerp(-100.0f, -20.0f, s);
         r.lShoulderZ = Lerp(15.0f, 55.0f, s);
         r.rShoulderZ = Lerp(-15.0f, -55.0f, s);
 
-        r.lHipX = Lerp(-15.0f, 70.0f, s);        // 다리가 접혀 올라간다
+        r.lHipX = Lerp(-15.0f, 70.0f, s);
         r.rHipX = Lerp(12.0f, 62.0f, s);
         r.lKneeX = Lerp(20.0f, -55.0f, s);
         r.rKneeX = Lerp(20.0f, -48.0f, s);
@@ -150,8 +157,6 @@ namespace
     {
         const float wobble = std::sin(t * 18.0f) * 4.0f;
         const float f = glm::clamp(r.grabFlinch, 0.0f, 1.0f);
-
-        // 맞은 직후엔 빠르게 떨린다
         const float shake = std::sin(t * 60.0f) * 7.0f * f;
 
         r.torsoPitchX = 12.0f + 16.0f * f + shake * 0.4f;
@@ -159,7 +164,7 @@ namespace
         r.bodyBobY = -0.04f - 0.06f * f;
         r.torsoRollZ = shake * 0.5f;
 
-        r.lShoulderX = -150.0f + wobble;    // 두 팔이 위로 들려 있다
+        r.lShoulderX = -150.0f + wobble;
         r.rShoulderX = -150.0f - wobble;
         r.lElbowX = -25.0f;
         r.rElbowX = -25.0f;
@@ -195,18 +200,15 @@ namespace
     }
 
     // ---- 필살기 ----
-    // 네 종류 모두 같은 시점(specialImpactT)에 타격한다.
-    // 카메라 연출이 이 시점을 기준으로 1인칭 -> 얼굴 앞 으로 넘어가므로,
-    // 타이밍을 하나로 맞춰 두면 연출 코드가 단순해진다.
     float SpecialDuration(SpecialKind kind)
     {
         switch (kind)
         {
-        case SpecialKind::Stomp:    return 1.45f;
+        case SpecialKind::Stomp:      return 1.45f;
         case SpecialKind::KneeStrike: return 1.50f;
-        case SpecialKind::WallSlam: return 1.70f;
-        case SpecialKind::ArmBreak: return 1.55f;
-        default:                    return 1.50f;
+        case SpecialKind::WallSlam:   return 1.70f;
+        case SpecialKind::ArmBreak:   return 1.55f;
+        default:                      return 1.50f;
         }
     }
 
@@ -217,14 +219,13 @@ namespace
         const float strike = glm::clamp((t - specialImpactT) / 0.12f, 0.0f, 1.0f);
         const float recover = glm::clamp((t - 0.80f) / 0.20f, 0.0f, 1.0f);
 
-        const float w = EaseOut(windUp);        // 천천히 모았다가
-        const float k = EaseIn(strike);         // 확 내리친다
-        const float back = EaseOut(recover);    // 자세를 푼다
+        const float w = EaseOut(windUp);
+        const float k = EaseIn(strike);
+        const float back = EaseOut(recover);
 
         switch (r.special)
         {
         case SpecialKind::Stomp:
-            // 오른 다리를 높이 들었다가 누워 있는 상대 얼굴로 내리찍는다
             r.torsoPitchX = Lerp(Lerp(0.0f, -14.0f, w), 26.0f, k);
             r.headPitch = Lerp(Lerp(0.0f, -6.0f, w), 30.0f, k);
             r.bodyBobY = Lerp(Lerp(0.0f, 0.10f, w), -0.14f, k);
@@ -235,20 +236,16 @@ namespace
             r.lKneeX = Lerp(20.0f, 14.0f, w);
             r.lShoulderX = Lerp(-60.0f, -22.0f, w);
             r.rShoulderX = Lerp(-45.0f, -18.0f, w);
-            r.rFootScale = 1.0f + 2.0f * (k - k * k);   // 닿는 순간 발이 커진다
+            r.rFootScale = 1.0f + 2.0f * (k - k * k);
             break;
 
         case SpecialKind::KneeStrike:
-            // 상체는 상대를 붙든 채 거의 움직이지 않는다.
-            // 공격은 전부 하체 - 오른 무릎을 끌어올려 복부를 찍는다.
-            // (붙든 자세에서 상체를 크게 비틀면 상대를 놓은 것처럼 보인다)
-            r.torsoTwistY = 0.0f;                                   // 비틀지 않는다
+            r.torsoTwistY = 0.0f;
             r.torsoRollZ = 0.0f;
-            r.torsoPitchX = Lerp(Lerp(0.0f, 4.0f, w), 12.0f, k);    // 끌어내리는 정도만
+            r.torsoPitchX = Lerp(Lerp(0.0f, 4.0f, w), 12.0f, k);
             r.headPitch = Lerp(Lerp(0.0f, 6.0f, w), 16.0f, k);
-            r.bodyBobY = Lerp(Lerp(0.0f, -0.05f, w), 0.08f, k);     // 눌렀다가 솟구친다
+            r.bodyBobY = Lerp(Lerp(0.0f, -0.05f, w), 0.08f, k);
 
-            // 두 팔은 붙든 자세 그대로. 찍는 순간 상대를 아래로 끌어당긴다.
             r.lShoulderX = Lerp(-95.0f, -78.0f, k);
             r.rShoulderX = Lerp(-95.0f, -78.0f, k);
             r.lElbowX = Lerp(-20.0f, -30.0f, k);
@@ -256,29 +253,22 @@ namespace
             r.lShoulderZ = 18.0f;
             r.rShoulderZ = -18.0f;
 
-            // 오른 무릎 : 뒤로 당겼다가(w) 앞위로 꽂는다(k)
-            //   hipX 음수 = 허벅지가 앞으로, kneeX 양수 = 종아리가 뒤로 접힘
-            //   둘을 합치면 무릎이 앞위를 향한다
-            // -102 면 무릎이 엉덩이 높이(0.98)에 머문다. 더 끌어올려 복부(1.2~1.3)를 찍는다.
             r.rHipX = Lerp(Lerp(12.0f, 34.0f, w), -124.0f, k);
             r.rKneeX = Lerp(Lerp(20.0f, 44.0f, w), 122.0f, k);
             r.rAnkleX = Lerp(-8.0f, 20.0f, k);
 
-            // 왼다리는 축. 찍는 순간 펴면서 몸을 밀어 올린다.
             r.lHipX = Lerp(Lerp(-15.0f, -8.0f, w), -2.0f, k);
             r.lKneeX = Lerp(Lerp(20.0f, 26.0f, w), 8.0f, k);
             r.lAnkleX = Lerp(-5.0f, -18.0f, k);
             break;
 
         case SpecialKind::WallSlam:
-            // 상체는 붙든 채로 두고, 다리로 밀어붙여 벽에 처박은 뒤 무릎으로 마무리한다.
             r.torsoTwistY = 0.0f;
             r.torsoRollZ = 0.0f;
-            r.torsoPitchX = Lerp(Lerp(0.0f, 8.0f, w), 16.0f, k);    // 미는 만큼만 기운다
+            r.torsoPitchX = Lerp(Lerp(0.0f, 8.0f, w), 16.0f, k);
             r.headPitch = Lerp(0.0f, 12.0f, k);
             r.bodyBobY = Lerp(Lerp(0.0f, -0.08f, w), 0.04f, k);
 
-            // 팔은 벽 쪽으로 밀어 올린다 (붙든 모양은 유지)
             r.lShoulderX = Lerp(-95.0f, -122.0f, k);
             r.rShoulderX = Lerp(-95.0f, -122.0f, k);
             r.lElbowX = Lerp(-20.0f, -12.0f, k);
@@ -286,7 +276,6 @@ namespace
             r.lShoulderZ = 18.0f;
             r.rShoulderZ = -18.0f;
 
-            // 앞다리로 깊게 파고들고(w), 뒷다리 무릎으로 찍는다(k)
             r.lHipX = Lerp(Lerp(-15.0f, -58.0f, w), -34.0f, k);
             r.lKneeX = Lerp(Lerp(20.0f, 52.0f, w), 30.0f, k);
             r.rHipX = Lerp(Lerp(12.0f, 46.0f, w), -82.0f, k);
@@ -295,7 +284,6 @@ namespace
             break;
 
         case SpecialKind::ArmBreak:
-            // 피한 직후 상대 팔을 잡아 끌어내리고 다리로 꺾는다
             r.torsoPitchX = Lerp(Lerp(0.0f, 16.0f, w), 52.0f, k);
             r.torsoTwistY = Lerp(-20.0f, -62.0f, w);
             r.pelvisTwistY = Lerp(0.0f, -34.0f, k);
@@ -315,7 +303,6 @@ namespace
             break;
         }
 
-        // 복귀 구간에서 기본 가드 자세로 되돌린다
         if (back > 0.0f)
         {
             r.torsoPitchX = Lerp(r.torsoPitchX, 0.0f, back);
@@ -345,7 +332,6 @@ namespace
         switch (r.special)
         {
         case SpecialKind::Stomp:
-            // 이미 누워 있다. 밟히는 순간 머리가 꺾이고 몸이 튄다.
             UpdateDownPose(r, 1.0f);
             r.headPitch = Lerp(20.0f, 48.0f, hit);
             r.bodyBobY = Lerp(-0.78f, -0.86f, hit);
@@ -354,17 +340,15 @@ namespace
 
         case SpecialKind::KneeStrike:
         {
-            // 붙들린 채 아래로 끌려 내려오다가(pull) 무릎에 복부를 찍혀 접힌다(hit)
             const float pull = EaseOut(glm::clamp(t / specialImpactT, 0.0f, 1.0f));
             UpdateGrabbedPose(r, t);
 
-            // 너무 깊게 접으면 머리가 몸통 뒤로 숨어 카메라에 안 잡힌다
             r.torsoPitchX = Lerp(Lerp(12.0f, 20.0f, pull), 42.0f, hit);
             r.bodyBobY = Lerp(Lerp(-0.04f, -0.10f, pull), 0.04f, hit);
             r.headPitch = Lerp(-8.0f, 24.0f, hit);
-            r.lShoulderX = Lerp(-150.0f, -84.0f, hit);     // 들렸던 팔이 떨어진다
+            r.lShoulderX = Lerp(-150.0f, -84.0f, hit);
             r.rShoulderX = Lerp(-150.0f, -84.0f, hit);
-            r.lHipX = Lerp(-8.0f, 36.0f, hit);             // 다리가 접히며 주저앉는다
+            r.lHipX = Lerp(-8.0f, 36.0f, hit);
             r.rHipX = Lerp(8.0f, 32.0f, hit);
             r.lKneeX = Lerp(18.0f, 64.0f, hit);
             r.rKneeX = Lerp(18.0f, 64.0f, hit);
@@ -372,7 +356,6 @@ namespace
         }
 
         case SpecialKind::WallSlam:
-            // 등이 벽에 부딪혀 젖혀졌다가 무릎에 찍혀 접힌다
             UpdateGrabbedPose(r, t);
             r.torsoPitchX = Lerp(12.0f, -26.0f, hit);
             r.headPitch = Lerp(-8.0f, -30.0f, hit);
@@ -384,7 +367,6 @@ namespace
             break;
 
         case SpecialKind::ArmBreak:
-            // 팔이 꺾이며 주저앉는다
             r.torsoPitchX = Lerp(0.0f, 58.0f, hit);
             r.torsoTwistY = Lerp(-20.0f, 44.0f, hit);
             r.headPitch = Lerp(0.0f, 34.0f, hit);
@@ -417,6 +399,8 @@ namespace
         r.attackType = type;
         r.comboStep = step;
         r.comboQueued = false;
+        r.queuedAttackType = 0;
+        r.queuedComboStep = 0;
         r.isAttackActive = false;
         r.attackHitDealt = false;
 
@@ -424,12 +408,18 @@ namespace
         {
             if (step == 1)      ChangeState(r, RobotActionState::Attack, 0.30f); // 1타: 왼손 잽
             else if (step == 2) ChangeState(r, RobotActionState::Attack, 0.40f); // 2타: 오른손 스트레이트
-            else                ChangeState(r, RobotActionState::Attack, 0.56f); // 3타: 오른손 어퍼컷
+            else if (step == 3) ChangeState(r, RobotActionState::Attack, 0.56f); // 3타: 오른손 어퍼컷
+            else                ChangeState(r, RobotActionState::Attack, 0.58f); // 4타: 360도 스피닝 백피스트
         }
         else if (type == 2)
         {
             if (step == 1)      ChangeState(r, RobotActionState::Attack, 0.52f); // 1타: 오른발 돌려차기
-            else                ChangeState(r, RobotActionState::Attack, 0.62f); // 2타: 360도 회전 하이킥
+            else if (step == 2) ChangeState(r, RobotActionState::Attack, 0.62f); // 2타: 360도 회전 하이킥
+            else                ChangeState(r, RobotActionState::Attack, 0.68f); // 3타: 도약 왼발 내려찍기
+        }
+        else if (type == 3)
+        {
+            ChangeState(r, RobotActionState::Attack, 0.66f);                     // 파생 강공격: 도약 양손 해머 슬램
         }
     }
 
@@ -456,7 +446,7 @@ namespace
         const float bob = std::sin(r.idlePhase);
 
         const float idleBobY = bob * 0.02f;
-        const float idleTorsoTwist = -20.0f; // 왼어깨(+X)가 앞, 오른어깨(-X)가 뒤
+        const float idleTorsoTwist = -20.0f;
         const float idleLShX = -60.0f - bob * 3.0f;
         const float idleLElbX = -85.0f + bob * 3.0f;
         const float idleRShX = -45.0f + bob * 3.0f;
@@ -536,7 +526,7 @@ namespace
         {
             if (r.comboStep == 1)
             {
-                // [펀치 1타: 빠른 왼손 잽] (+X 왼어깨를 앞 +Z 로 밀어넣기 -> torsoTwistY 음수!)
+                // [펀치 1타: 빠른 왼손 잽]
                 if (t < 0.20f)
                 {
                     const float s = EaseIn(t / 0.20f);
@@ -550,7 +540,7 @@ namespace
                 {
                     const float s = EaseOutQuart((t - 0.20f) / 0.35f);
                     r.isAttackActive = true;
-                    StepForward(r, 2.5f * (1.0f - s), dt);
+                    if (!r.attackFromGrab) StepForward(r, 2.5f * (1.0f - s), dt);
                     r.bodyBobY = Lerp(0.0f, -0.04f, s);
                     r.torsoTwistY = Lerp(-5.0f, -42.0f, s);
                     r.torsoPitchX = Lerp(0.0f, 8.0f, s);
@@ -579,7 +569,7 @@ namespace
             }
             else if (r.comboStep == 2)
             {
-                // [펀치 2타: 허리 실은 오른손 스트레이트] (-X 오른어깨를 앞 +Z 로 -> torsoTwistY 양수!)
+                // [펀치 2타: 허리 실은 오른손 스트레이트]
                 if (t < 0.25f)
                 {
                     const float s = EaseIn(t / 0.25f);
@@ -596,7 +586,7 @@ namespace
                 {
                     const float s = EaseOutQuart((t - 0.25f) / 0.33f);
                     r.isAttackActive = true;
-                    StepForward(r, 4.2f * (1.0f - s), dt);
+                    if (!r.attackFromGrab) StepForward(r, 4.2f * (1.0f - s), dt);
                     r.bodyBobY = Lerp(-0.07f, -0.11f, s);
                     r.pelvisTwistY = Lerp(-10.0f, 20.0f, s);
                     r.torsoTwistY = Lerp(-52.0f, 42.0f, s);
@@ -632,7 +622,7 @@ namespace
                     r.rHipX = Lerp(35.0f, 12.0f, s);   r.rKneeX = Lerp(15.0f, 20.0f, s);
                 }
             }
-            else
+            else if (r.comboStep == 3)
             {
                 // [펀치 3타: 웅크렸다 솟구치는 오른손 어퍼컷]
                 if (t < 0.30f)
@@ -642,7 +632,7 @@ namespace
                     r.bodyBobY = Lerp(0.0f, -0.22f, s);
                     r.torsoPitchX = Lerp(0.0f, 28.0f, s);
                     r.torsoTwistY = Lerp(-20.0f, -55.0f, s);
-                    r.torsoRollZ = Lerp(0.0f, 18.0f, s); // 오른쪽(-X)으로 낮춤
+                    r.torsoRollZ = Lerp(0.0f, 18.0f, s);
                     r.headYaw = -r.torsoTwistY;
                     r.rShoulderX = Lerp(-45.0f, 35.0f, s);
                     r.rShoulderZ = Lerp(-15.0f, -24.0f, s);
@@ -656,7 +646,7 @@ namespace
                     const float s = EaseOutBack((t - 0.30f) / 0.32f);
                     const float sClamp = glm::clamp(s, 0.0f, 1.0f);
                     r.isAttackActive = true;
-                    StepForward(r, 3.8f * (1.0f - sClamp), dt);
+                    if (!r.attackFromGrab) StepForward(r, 3.8f * (1.0f - sClamp), dt);
                     r.bodyBobY = Lerp(-0.22f, 0.14f, s);
                     r.pelvisTwistY = Lerp(-10.0f, 25.0f, sClamp);
                     r.torsoPitchX = Lerp(28.0f, -20.0f, s);
@@ -692,12 +682,68 @@ namespace
                     r.lHipX = Lerp(-10.0f, -15.0f, s); r.lKneeX = Lerp(5.0f, 20.0f, s);
                 }
             }
+            else
+            {
+                // [펀치 4타: 360도 스피닝 백피스트 (왼손 회전 뒷주먹)]
+                if (t < 0.24f)
+                {
+                    const float s = EaseIn(t / 0.24f);
+                    r.isAttackActive = false;
+                    r.bodyBobY = Lerp(0.0f, -0.10f, s);
+                    r.spinYawOffset = Lerp(0.0f, -25.0f, s);
+                    r.torsoTwistY = Lerp(-20.0f, -40.0f, s);
+                    r.headYaw = -r.torsoTwistY;
+                    r.lShoulderX = Lerp(-60.0f, -70.0f, s);
+                    r.lShoulderZ = Lerp(15.0f, -10.0f, s);
+                    r.lElbowX = Lerp(-85.0f, -110.0f, s);
+                    r.rShoulderX = Lerp(-45.0f, -50.0f, s);
+                    r.rElbowX = Lerp(-100.0f, -115.0f, s);
+                }
+                else if (t < 0.68f)
+                {
+                    const float s = EaseOutQuart((t - 0.24f) / 0.44f);
+                    const float arc = std::sin(s * 3.14159f);
+                    r.isAttackActive = (t >= 0.30f && t < 0.62f);
+                    StepForward(r, 4.5f * (1.0f - s), dt);
+                    r.bodyBobY = Lerp(-0.10f, -0.04f, s);
+                    r.spinYawOffset = Lerp(-25.0f, 360.0f, s);
+                    r.torsoTwistY = Lerp(-40.0f, -30.0f, s);
+                    r.torsoPitchX = Lerp(0.0f, 12.0f, s);
+                    r.torsoRollZ = Lerp(0.0f, 15.0f, s);
+                    r.headYaw = 0.0f;
+                    r.lShoulderX = Lerp(-70.0f, -20.0f, s);
+                    r.lShoulderZ = Lerp(-10.0f, 88.0f, s);
+                    r.lElbowX = Lerp(-110.0f, -5.0f, s);
+                    r.lFistScale = Lerp(1.0f, 1.65f, arc);
+                    r.lHipX = Lerp(-15.0f, -22.0f, s); r.lKneeX = Lerp(20.0f, 32.0f, s);
+                    r.rHipX = Lerp(12.0f, 25.0f, s);   r.rKneeX = Lerp(20.0f, 28.0f, s);
+                }
+                else
+                {
+                    const float s = EaseIn((t - 0.68f) / 0.32f);
+                    r.isAttackActive = false;
+                    r.spinYawOffset = 360.0f;
+                    r.bodyBobY = Lerp(-0.04f, 0.0f, s);
+                    r.torsoTwistY = Lerp(-30.0f, -20.0f, s);
+                    r.torsoPitchX = Lerp(12.0f, 0.0f, s);
+                    r.torsoRollZ = Lerp(15.0f, 0.0f, s);
+                    r.headYaw = Lerp(0.0f, 20.0f, s);
+                    r.lShoulderX = Lerp(-20.0f, -60.0f, s);
+                    r.lShoulderZ = Lerp(88.0f, 15.0f, s);
+                    r.lElbowX = Lerp(-5.0f, -85.0f, s);
+                    r.lFistScale = 1.0f;
+                    r.rShoulderX = Lerp(-50.0f, -45.0f, s);
+                    r.rElbowX = Lerp(-115.0f, -100.0f, s);
+                    r.lHipX = Lerp(-22.0f, -15.0f, s); r.lKneeX = Lerp(32.0f, 20.0f, s);
+                    r.rHipX = Lerp(25.0f, 12.0f, s);   r.rKneeX = Lerp(28.0f, 20.0f, s);
+                }
+            }
         }
         else if (r.attackType == 2)
         {
             if (r.comboStep == 1)
             {
-                // [킥 1타: 오른발 돌려차기] (-X 오른다리를 옆(-X)으로 들기 -> rHipZ 음수, 상체는 왼쪽(+X) 기울기 -> torsoRollZ 음수!)
+                // [킥 1타: 오른발 돌려차기]
                 if (t < 0.26f)
                 {
                     const float s = EaseIn(t / 0.26f);
@@ -716,7 +762,7 @@ namespace
                 {
                     const float s = EaseOutQuart((t - 0.26f) / 0.32f);
                     r.isAttackActive = true;
-                    StepForward(r, 2.8f * (1.0f - s), dt);
+                    if (!r.attackFromGrab) StepForward(r, 2.8f * (1.0f - s), dt);
                     r.bodyBobY = Lerp(-0.07f, -0.02f, s);
                     r.pelvisTwistY = Lerp(-26.0f, 52.0f, s);
                     r.torsoTwistY = Lerp(-25.0f, 10.0f, s);
@@ -752,7 +798,7 @@ namespace
                     r.lHipX = Lerp(-10.0f, -15.0f, s); r.lKneeX = Lerp(18.0f, 20.0f, s);
                 }
             }
-            else
+            else if (r.comboStep == 2)
             {
                 // [킥 2타: 360도 회전 하이킥]
                 if (t < 0.22f)
@@ -808,6 +854,127 @@ namespace
                     r.lElbowX = Lerp(r.lElbowX, -85.0f, s);
                     r.lKneeX = Lerp(45.0f, 20.0f, s);
                 }
+            }
+            else
+            {
+                // [킥 3타: 도약 왼발 내려찍기 (Jumping Axe Kick)]
+                if (t < 0.22f)
+                {
+                    const float s = EaseIn(t / 0.22f);
+                    r.isAttackActive = false;
+                    r.bodyBobY = Lerp(0.0f, -0.22f, s);
+                    r.torsoPitchX = Lerp(0.0f, 20.0f, s);
+                    r.torsoTwistY = -20.0f;
+                    r.headYaw = 20.0f;
+                    r.lHipX = Lerp(-15.0f, -45.0f, s); r.lKneeX = Lerp(20.0f, 80.0f, s);
+                    r.rHipX = Lerp(12.0f, -35.0f, s);  r.rKneeX = Lerp(20.0f, 75.0f, s);
+                    r.lShoulderX = Lerp(-60.0f, 25.0f, s); r.lElbowX = Lerp(-85.0f, -60.0f, s);
+                    r.rShoulderX = Lerp(-45.0f, 25.0f, s); r.rElbowX = Lerp(-100.0f, -60.0f, s);
+                }
+                else if (t < 0.50f)
+                {
+                    const float s = EaseOut((t - 0.22f) / 0.28f);
+                    r.isAttackActive = false;
+                    StepForward(r, 3.2f * (1.0f - s), dt);
+                    r.bodyBobY = Lerp(-0.22f, 0.40f, s);
+                    r.torsoPitchX = Lerp(20.0f, -24.0f, s);
+                    r.torsoTwistY = Lerp(-20.0f, -10.0f, s);
+                    r.torsoRollZ = Lerp(0.0f, 16.0f, s);
+                    r.headYaw = -r.torsoTwistY;
+                    r.lHipX = Lerp(-45.0f, -148.0f, s);
+                    r.lHipZ = Lerp(0.0f, 14.0f, s);
+                    r.lKneeX = Lerp(80.0f, 8.0f, s);
+                    r.lAnkleX = Lerp(-5.0f, 25.0f, s);
+                    r.rHipX = Lerp(-35.0f, 15.0f, s); r.rKneeX = Lerp(75.0f, 60.0f, s);
+                    r.lShoulderX = Lerp(25.0f, -95.0f, s); r.lShoulderZ = Lerp(15.0f, 58.0f, s);  r.lElbowX = Lerp(-60.0f, -40.0f, s);
+                    r.rShoulderX = Lerp(25.0f, -95.0f, s); r.rShoulderZ = Lerp(-15.0f, -58.0f, s); r.rElbowX = Lerp(-60.0f, -40.0f, s);
+                }
+                else if (t < 0.72f)
+                {
+                    const float s = EaseOutQuart((t - 0.50f) / 0.22f);
+                    r.isAttackActive = true;
+                    r.bodyBobY = Lerp(0.40f, -0.14f, s);
+                    r.torsoPitchX = Lerp(-24.0f, 26.0f, s);
+                    r.torsoTwistY = Lerp(-10.0f, -25.0f, s);
+                    r.torsoRollZ = Lerp(16.0f, -6.0f, s);
+                    r.headYaw = -r.torsoTwistY;
+                    r.lHipX = Lerp(-148.0f, -20.0f, s);
+                    r.lHipZ = Lerp(14.0f, 0.0f, s);
+                    r.lKneeX = Lerp(8.0f, 12.0f, s);
+                    r.lAnkleX = Lerp(25.0f, -25.0f, s);
+                    r.lFootScale = Lerp(1.0f, 1.70f, std::sin(s * 3.14159f));
+                    r.rHipX = Lerp(15.0f, 22.0f, s); r.rKneeX = Lerp(60.0f, 35.0f, s);
+                    r.lShoulderX = Lerp(-95.0f, 30.0f, s); r.lShoulderZ = Lerp(58.0f, 25.0f, s);  r.lElbowX = Lerp(-40.0f, -30.0f, s);
+                    r.rShoulderX = Lerp(-95.0f, 30.0f, s); r.rShoulderZ = Lerp(-58.0f, -25.0f, s); r.rElbowX = Lerp(-40.0f, -30.0f, s);
+                }
+                else
+                {
+                    const float s = EaseIn((t - 0.72f) / 0.28f);
+                    r.isAttackActive = false;
+                    r.bodyBobY = Lerp(-0.14f, 0.0f, s);
+                    r.torsoPitchX = Lerp(26.0f, 0.0f, s);
+                    r.torsoTwistY = Lerp(-25.0f, -20.0f, s);
+                    r.torsoRollZ = Lerp(-6.0f, 0.0f, s);
+                    r.headYaw = -r.torsoTwistY;
+                    r.lHipX = Lerp(-20.0f, -15.0f, s); r.lKneeX = Lerp(12.0f, 20.0f, s); r.lAnkleX = Lerp(-25.0f, -5.0f, s);
+                    r.lFootScale = 1.0f;
+                    r.rHipX = Lerp(22.0f, 12.0f, s);   r.rKneeX = Lerp(35.0f, 20.0f, s);
+                    r.lShoulderX = Lerp(30.0f, -60.0f, s); r.lShoulderZ = Lerp(25.0f, 15.0f, s);  r.lElbowX = Lerp(-30.0f, -85.0f, s);
+                    r.rShoulderX = Lerp(30.0f, -45.0f, s); r.rShoulderZ = Lerp(-25.0f, -15.0f, s); r.rElbowX = Lerp(-30.0f, -100.0f, s);
+                }
+            }
+        }
+        else if (r.attackType == 3)
+        {
+            // [연계 피니시 블로우: 도약 양손 해머 슬램 (Jump Double Hammer Slam)]
+            if (t < 0.34f)
+            {
+                const float s = EaseOut(t / 0.34f);
+                r.isAttackActive = false;
+                StepForward(r, 4.0f * (1.0f - s), dt);
+                r.bodyBobY = Lerp(0.0f, 0.36f, s);
+                r.torsoPitchX = Lerp(0.0f, -28.0f, s);
+                r.torsoTwistY = Lerp(-20.0f, 0.0f, s);
+                r.headYaw = Lerp(20.0f, 0.0f, s);
+                r.headPitch = Lerp(0.0f, -18.0f, s);
+                r.lShoulderX = Lerp(-60.0f, -155.0f, s); r.lShoulderZ = Lerp(15.0f, -12.0f, s); r.lElbowX = Lerp(-85.0f, -25.0f, s);
+                r.rShoulderX = Lerp(-45.0f, -155.0f, s); r.rShoulderZ = Lerp(-15.0f, 12.0f, s); r.rElbowX = Lerp(-100.0f, -25.0f, s);
+                r.lHipX = Lerp(-15.0f, -35.0f, s); r.lKneeX = Lerp(20.0f, 75.0f, s);
+                r.rHipX = Lerp(12.0f, -25.0f, s);  r.rKneeX = Lerp(20.0f, 70.0f, s);
+            }
+            else if (t < 0.62f)
+            {
+                const float s = EaseOutQuart((t - 0.34f) / 0.28f);
+                const float impact = std::sin(s * 3.14159f);
+                r.isAttackActive = true;
+                StepForward(r, 2.5f * (1.0f - s), dt);
+                r.bodyBobY = Lerp(0.36f, -0.24f, s);
+                r.torsoPitchX = Lerp(-28.0f, 38.0f, s);
+                r.torsoTwistY = 0.0f;
+                r.headYaw = 0.0f;
+                r.headPitch = Lerp(-18.0f, 15.0f, s);
+                r.lShoulderX = Lerp(-155.0f, -82.0f, s); r.lShoulderZ = Lerp(-12.0f, -10.0f, s); r.lElbowX = Lerp(-25.0f, -15.0f, s);
+                r.rShoulderX = Lerp(-155.0f, -82.0f, s); r.rShoulderZ = Lerp(12.0f, 10.0f, s);   r.rElbowX = Lerp(-25.0f, -15.0f, s);
+                r.lFistScale = Lerp(1.0f, 1.65f, impact);
+                r.rFistScale = Lerp(1.0f, 1.65f, impact);
+                r.lHipX = Lerp(-35.0f, -42.0f, s); r.lKneeX = Lerp(75.0f, 65.0f, s);
+                r.rHipX = Lerp(-25.0f, 25.0f, s);  r.rKneeX = Lerp(70.0f, 45.0f, s);
+            }
+            else
+            {
+                const float s = EaseIn((t - 0.62f) / 0.38f);
+                r.isAttackActive = false;
+                r.bodyBobY = Lerp(-0.24f, 0.0f, s);
+                r.torsoPitchX = Lerp(38.0f, 0.0f, s);
+                r.torsoTwistY = Lerp(0.0f, -20.0f, s);
+                r.headYaw = Lerp(0.0f, 20.0f, s);
+                r.headPitch = Lerp(15.0f, 0.0f, s);
+                r.lShoulderX = Lerp(-82.0f, -60.0f, s); r.lShoulderZ = Lerp(-10.0f, 15.0f, s); r.lElbowX = Lerp(-15.0f, -85.0f, s);
+                r.rShoulderX = Lerp(-82.0f, -45.0f, s); r.rShoulderZ = Lerp(10.0f, -15.0f, s); r.rElbowX = Lerp(-15.0f, -100.0f, s);
+                r.lFistScale = 1.0f;
+                r.rFistScale = 1.0f;
+                r.lHipX = Lerp(-42.0f, -15.0f, s); r.lKneeX = Lerp(65.0f, 20.0f, s);
+                r.rHipX = Lerp(25.0f, 12.0f, s);   r.rKneeX = Lerp(45.0f, 20.0f, s);
             }
         }
     }
@@ -866,7 +1033,7 @@ void StartRobotPunch(Robot& r)
 {
     if (!r.onGround) return;
 
-    // 잡은 채로 때리기 : 잡기를 유지한 채 Attack 으로 들어간다
+    // 잡은 채로 때리기 : 상대를 붙든 상태이므로 360도 회전(4타)은 제외하고 1~3타만 순환
     if (r.state == RobotActionState::Grab && r.grabHoldRemain > 0.0f)
     {
         const int nextStep = (r.attackType == 1) ? (r.comboStep % 3) + 1 : 1;
@@ -877,13 +1044,18 @@ void StartRobotPunch(Robot& r)
 
     if (r.state == RobotActionState::IdleMove)
     {
-        const int nextStep = (r.attackType == 1 && r.comboWindowTimer > 0.0f) ? (r.comboStep % 3) + 1 : 1;
+        const int nextStep = (r.attackType == 1 && r.comboWindowTimer > 0.0f) ? (r.comboStep % 4) + 1 : 1;
         BeginAttackStep(r, 1, nextStep);
     }
-    else if (r.state == RobotActionState::Attack && r.attackType == 1 && r.comboStep < 3)
+    else if (r.state == RobotActionState::Attack && r.attackType == 1)
     {
-        if (r.stateTimer / r.stateDuration >= 0.40f)
+        const int maxStep = r.attackFromGrab ? 3 : 4;
+        if (r.comboStep < maxStep && (r.stateTimer / r.stateDuration >= 0.38f))
+        {
             r.comboQueued = true;
+            r.queuedAttackType = 1;
+            r.queuedComboStep = r.comboStep + 1;
+        }
     }
 }
 
@@ -891,8 +1063,7 @@ void StartRobotKick(Robot& r)
 {
     if (!r.onGround) return;
 
-    // 잡은 채로 차기. 360도 회전 하이킥(2타)은 상대를 붙든 채로는 말이 안 되므로
-    // 잡은 상태에서는 1타(돌려차기)만 나간다.
+    // 잡은 채로 차기 : 회전/도약 킥은 상대를 붙든 채로는 어색하므로 1타(돌려차기)만 나간다
     if (r.state == RobotActionState::Grab && r.grabHoldRemain > 0.0f)
     {
         r.attackFromGrab = true;
@@ -902,13 +1073,43 @@ void StartRobotKick(Robot& r)
 
     if (r.state == RobotActionState::IdleMove)
     {
-        const int nextStep = (r.attackType == 2 && r.comboWindowTimer > 0.0f) ? (r.comboStep % 2) + 1 : 1;
+        const int nextStep = (r.attackType == 2 && r.comboWindowTimer > 0.0f) ? (r.comboStep % 3) + 1 : 1;
         BeginAttackStep(r, 2, nextStep);
     }
-    else if (r.state == RobotActionState::Attack && r.attackType == 2 && r.comboStep < 2)
+    else if (r.state == RobotActionState::Attack && r.attackType == 2 && !r.attackFromGrab && r.comboStep < 3)
     {
-        if (r.stateTimer / r.stateDuration >= 0.45f)
+        if (r.stateTimer / r.stateDuration >= 0.42f)
+        {
             r.comboQueued = true;
+            r.queuedAttackType = 2;
+            r.queuedComboStep = r.comboStep + 1;
+        }
+    }
+    // 일반 펀치(J) 콤보 도중 킥(L) 입력 시 도약 양손 해머 슬램으로 파생
+    else if (r.state == RobotActionState::Attack && r.attackType == 1 && !r.attackFromGrab)
+    {
+        if (r.stateTimer / r.stateDuration >= 0.35f)
+        {
+            r.comboQueued = true;
+            r.queuedAttackType = 3;
+            r.queuedComboStep = 1;
+        }
+    }
+}
+
+void StartRobotHeavySlam(Robot& r)
+{
+    if (!r.onGround || r.attackFromGrab) return;
+
+    if (r.state == RobotActionState::IdleMove)
+    {
+        BeginAttackStep(r, 3, 1);
+    }
+    else if (r.state == RobotActionState::Attack && r.attackType == 1 && (r.stateTimer / r.stateDuration >= 0.35f))
+    {
+        r.comboQueued = true;
+        r.queuedAttackType = 3;
+        r.queuedComboStep = 1;
     }
 }
 
@@ -1000,12 +1201,10 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
         break;
 
     case RobotActionState::Attack:
-        // 공격 중에도 살짝 방향 전환은 허용하면 조작감이 좋아짐
         r.yawDeg -= turnInput * (turnSpeedDeg * 0.25f) * dt;
         UpdateAttackPose(r, dt);
 
         // 잡은 채로 때릴 때는, 때리지 않는 쪽 팔로 계속 붙들고 있게 한다.
-        // (공격 자세가 양팔을 모두 쓰므로 그대로 두면 놓은 것처럼 보인다)
         if (r.attackFromGrab)
         {
             const AttackDef d = LookupAttack(r.attackType, r.comboStep);
@@ -1024,9 +1223,9 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
             }
         }
 
-        if (r.comboQueued && (r.stateTimer / r.stateDuration >= 0.82f))
+        if (r.comboQueued && r.queuedAttackType != 0 && (r.stateTimer / r.stateDuration >= 0.80f))
         {
-            BeginAttackStep(r, r.attackType, r.comboStep + 1);
+            BeginAttackStep(r, r.queuedAttackType, r.queuedComboStep);
         }
         else if (r.stateTimer >= r.stateDuration)
         {
@@ -1049,7 +1248,6 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
 
     case RobotActionState::Hit:
     {
-        // 넉백 : 지수 감쇠하며 뒤로 밀린다
         r.pos += r.knockVel * dt;
         r.knockVel -= r.knockVel * SmoothFactor(6.0f, dt);
         ClampInsideRoom(r.pos, RobotSpec::bodyRadius);
@@ -1067,7 +1265,6 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
 
     case RobotActionState::Down:
     {
-        // 넘어짐 -> 누워 있음 -> 일어남. 체력이 0 이면 일어나지 않는다.
         r.pos += r.knockVel * dt;
         r.knockVel -= r.knockVel * SmoothFactor(5.0f, dt);
         ClampInsideRoom(r.pos, RobotSpec::bodyRadius);
@@ -1091,7 +1288,6 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
 
     case RobotActionState::Grab:
         UpdateGrabPose(r, r.stateTimer);
-        // 오래 붙잡고 있을 수는 없다. 남은 시간은 때리는 동안에도 계속 줄어든다.
         if (r.grabHoldRemain <= 0.0f)
         {
             r.attackFromGrab = false;
@@ -1115,8 +1311,6 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
             ? glm::clamp(r.stateTimer / r.stateDuration, 0.0f, 1.0f) : 1.0f;
 
         UpdateUltimatePose(r, t);
-
-        // 타격 판정 구간 (기본 공격과 같은 방식으로 Special 쪽이 읽는다)
         r.isAttackActive = (t >= specialImpactT && t <= specialImpactT + 0.10f);
 
         if (r.stateTimer >= r.stateDuration)
@@ -1138,17 +1332,15 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
 
         if (r.stateTimer >= r.stateDuration)
         {
-            // 필살기를 맞은 쪽은 바닥에 쓰러진 채로 끝난다
             r.special = SpecialKind::None;
             ResetCombatModifiers(r);
             ChangeState(r, RobotActionState::Down,
                 downFallSec + downLieSec + downRiseSec);
-            r.stateTimer = downFallSec;     // 이미 누워 있으므로 넘어지는 구간은 건너뛴다
+            r.stateTimer = downFallSec;
         }
         break;
     }
 
-    // 혹시 빠뜨린 상태가 생겨도 영원히 갇히지 않도록 남겨 두는 안전장치
     default:
         if (r.stateDuration <= 0.0f || r.stateTimer >= r.stateDuration)
         {
@@ -1171,6 +1363,7 @@ RobotParts ComputeRobotParts(const Robot& r)
     p.root = RobotRootMatrix(r);
     p.lFistScale = r.lFistScale;
     p.rFistScale = r.rFistScale;
+    p.lFootScale = r.lFootScale;
     p.rFootScale = r.rFootScale;
 
     // [0] 골반(하체 기준점: 바닥에서 다리 길이 0.9f 위)
@@ -1183,8 +1376,8 @@ RobotParts ComputeRobotParts(const Robot& r)
     waist = glm::rotate(waist, glm::radians(r.torsoRollZ), zAxis);
     p.torso = glm::translate(waist, glm::vec3(0.0f, torsoCenter.y - legLength, 0.0f));
 
-    // [2] 목 -> 머리 중심 (서 있을 때 y = 2.15f, Camera의 RobotEyePos / RobotHeadPos 와 완벽 호환!)
-    const float neckY = torsoCenter.y - legLength + torsoSize.y * 0.5f; // 1.0f
+    // [2] 목 -> 머리 중심 (서 있을 때 y = 2.15f)
+    const float neckY = torsoCenter.y - legLength + torsoSize.y * 0.5f;
     glm::mat4 neck = glm::translate(waist, glm::vec3(0.0f, neckY, 0.0f));
     neck = glm::rotate(neck, glm::radians(r.headYaw), yAxis);
     neck = glm::rotate(neck, glm::radians(r.headPitch), xAxis);
@@ -1252,7 +1445,6 @@ void DrawRobot(const RobotParts& parts, const RobotPalette& palette)
         DrawCube(m, color);
     };
 
-    // 관절 구분이 잘 보이도록 하완/정강이/주먹에 살짝 명암 변주 적용
     const glm::vec3 lForearmCol = palette.leftArm * 0.80f;
     const glm::vec3 rForearmCol = palette.rightArm * 0.80f;
     const glm::vec3 fistCol = palette.nose;
@@ -1271,7 +1463,7 @@ void DrawRobot(const RobotParts& parts, const RobotPalette& palette)
     // 왼다리 / 오른다리 (허벅지 -> 정강이 -> 발)
     drawSegment(parts.leftLeg, thighLen, legThick, palette.leftLeg);
     drawSegment(parts.leftCalf, calfLen, legThick * 0.88f, lCalfCol);
-    DrawCube(glm::scale(glm::translate(parts.leftFoot, glm::vec3(0.0f, -footHeight * 0.5f, 0.06f)), footSize), fistCol);
+    DrawCube(glm::scale(glm::translate(parts.leftFoot, glm::vec3(0.0f, -footHeight * 0.5f, 0.06f)), footSize * parts.lFootScale), fistCol);
 
     drawSegment(parts.rightLeg, thighLen, legThick, palette.rightLeg);
     drawSegment(parts.rightCalf, calfLen, legThick * 0.88f, rCalfCol);
@@ -1323,12 +1515,15 @@ void StartRobotDown(Robot& r, const glm::vec3& fromPos, float knockSpeed)
 
     const float len = std::sqrt(d.x * d.x + d.z * d.z);
     r.knockVel = (len > 1e-4f) ? (d / len) * knockSpeed
-                               : RobotForward(r) * -knockSpeed;
+        : RobotForward(r) * -knockSpeed;
 
     r.isAttackActive = false;
     r.comboQueued = false;
+    r.queuedAttackType = 0;
+    r.queuedComboStep = 0;
     r.comboStep = 0;
     r.comboWindowTimer = 0.0f;
+    r.attackFromGrab = false;
 
     ResetCombatModifiers(r);
     ChangeState(r, RobotActionState::Down, downFallSec + downLieSec + downRiseSec);
@@ -1336,7 +1531,6 @@ void StartRobotDown(Robot& r, const glm::vec3& fromPos, float knockSpeed)
 
 bool IsRobotDown(const Robot& r)
 {
-    // 넘어지는 중에는 아직 밟을 수 없다. 완전히 누운 뒤부터 필살기 대상이 된다.
     return r.state == RobotActionState::Down && r.stateTimer >= downFallSec;
 }
 
@@ -1347,14 +1541,12 @@ void StartRobotGrab(Robot& attacker, Robot& victim)
 
     attacker.isAttackActive = false;
     attacker.attackFromGrab = false;
-    attacker.grabHoldRemain = 2.8f;     // 이 시간 안에 때리거나 필살기를 걸어야 한다
+    attacker.grabHoldRemain = 2.8f;
 
     victim.knockVel = glm::vec3(0.0f);
     victim.grabFlinch = 0.0f;
 
     ChangeState(attacker, RobotActionState::Grab);
-    // 잡힌 쪽은 스스로 풀려나지 않는다. 푸는 것은 잡은 쪽 사정이라
-    // UpdateSpecial 이 ReleaseRobotGrab 으로 정리한다.
     ChangeState(victim, RobotActionState::Grabbed, 999.0f);
 }
 
@@ -1383,8 +1575,6 @@ void ReleaseRobotGrab(Robot& attacker, Robot& victim)
 
 bool IsRobotGrabbing(const Robot& r)
 {
-    // 잡은 채로 때리는 동안(Attack)에도 "잡고 있는" 상태로 친다.
-    // 그래야 상대가 앞에 붙들려 있고, 필살기 조건 2/3 도 그대로 성립한다.
     return r.state == RobotActionState::Grab
         || (r.state == RobotActionState::Attack && r.attackFromGrab);
 }
@@ -1393,8 +1583,6 @@ void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind)
 {
     if (kind == SpecialKind::None) return;
 
-    // 서로 정면으로 마주 보게 맞춘다. 연출 중 자세가 어긋나 보이지 않게 하려면
-    // 두 로봇의 상대 위치를 여기서 한 번 확정해 두는 쪽이 안전하다.
     glm::vec3 d = victim.pos - attacker.pos;
     d.y = 0.0f;
 
@@ -1404,7 +1592,6 @@ void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind)
     attacker.yawDeg = glm::degrees(std::atan2(dir.x, dir.z));
     victim.yawDeg = attacker.yawDeg + 180.0f;
 
-    // 밟기는 누운 상대 바로 옆, 나머지는 붙잡은 거리
     const float gap = (kind == SpecialKind::Stomp) ? 0.80f : 1.00f;
     attacker.pos = victim.pos - dir * gap;
     ClampInsideRoom(attacker.pos, RobotSpec::bodyRadius);
@@ -1418,6 +1605,8 @@ void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind)
     attacker.isAttackActive = false;
     attacker.comboStep = 0;
     attacker.comboQueued = false;
+    attacker.queuedAttackType = 0;
+    attacker.queuedComboStep = 0;
     attacker.comboWindowTimer = 0.0f;
     attacker.dodgeSucceeded = false;
     attacker.dodgeCreditTimer = 0.0f;
@@ -1448,8 +1637,16 @@ bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out)
 
     const AttackDef d = LookupAttack(r.attackType, r.comboStep);
 
-    out.sphere.center = d.useFoot ? RobotFootPos(parts, d.left)
-                                  : RobotHandPos(parts, d.left);
+    if (r.attackType == 3)
+    {
+        // 양손 해머 슬램은 양주먹의 중앙을 타격 판정 중심으로 사용
+        out.sphere.center = (RobotHandPos(parts, true) + RobotHandPos(parts, false)) * 0.5f;
+    }
+    else
+    {
+        out.sphere.center = d.useFoot ? RobotFootPos(parts, d.left)
+            : RobotHandPos(parts, d.left);
+    }
     out.sphere.radius = d.radius;
     out.damage = d.damage;
     out.knockSpeed = d.knockSpeed;
@@ -1458,10 +1655,10 @@ bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out)
 
 int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2])
 {
-    out[0].center = glm::vec3(parts.torso[3]);   // 몸통 중심
+    out[0].center = glm::vec3(parts.torso[3]);
     out[0].radius = 0.42f;
 
-    out[1].center = RobotHeadPos(parts);         // 머리
+    out[1].center = RobotHeadPos(parts);
     out[1].radius = 0.28f;
 
     return 2;
@@ -1469,19 +1666,20 @@ int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2])
 
 void StartRobotHit(Robot& r, const glm::vec3& fromPos, float knockSpeed)
 {
-    // 때린 쪽의 반대 방향으로 민다 (수평 성분만)
     glm::vec3 d = r.pos - fromPos;
     d.y = 0.0f;
 
     const float len = std::sqrt(d.x * d.x + d.z * d.z);
     r.knockVel = (len > 1e-4f) ? (d / len) * knockSpeed
-                               : RobotForward(r) * -knockSpeed;
+        : RobotForward(r) * -knockSpeed;
 
-    // 공격/회피 중이었다면 취소된다
     r.isAttackActive = false;
     r.comboQueued = false;
+    r.queuedAttackType = 0;
+    r.queuedComboStep = 0;
     r.comboStep = 0;
     r.comboWindowTimer = 0.0f;
+    r.attackFromGrab = false;
 
     ResetCombatModifiers(r);
     ChangeState(r, RobotActionState::Hit, 0.34f);
@@ -1497,13 +1695,11 @@ glm::vec3 RobotHeadPos(const RobotParts& parts)
     return glm::vec3(parts.head[3]);
 }
 
-// ★ 다관절 적용: 팔꿈치가 꺾여 있어도 실제 주먹 정중앙 월드 좌표를 정확히 반환!
 glm::vec3 RobotHandPos(const RobotParts& parts, bool left)
 {
     return glm::vec3((left ? parts.leftHand : parts.rightHand)[3]);
 }
 
-// ★ 다관절 적용: 무릎이 꺾여 있어도 실제 발 정중앙 월드 좌표를 정확히 반환!
 glm::vec3 RobotFootPos(const RobotParts& parts, bool left)
 {
     const glm::mat4& foot = left ? parts.leftFoot : parts.rightFoot;
