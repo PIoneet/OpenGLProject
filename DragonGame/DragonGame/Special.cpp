@@ -1,6 +1,7 @@
 #include "Special.h"
 #include "Stage.h"
 #include "Sound.h"
+#include "Impact.h"
 
 namespace
 {
@@ -149,6 +150,10 @@ void UpdateSpecial(Robot& attacker, Robot& victim, float dt)
 
             ApplyDamage(victim, SpecialDamage(attacker.special));
             PlayGameSound(SpecialSound(attacker.special));
+
+            // 필살기는 가장 길게 멈추고 가장 크게 흔든다.
+            // 카메라가 막 상대 얼굴 앞으로 넘어가는 순간이라 효과가 가장 잘 산다.
+            RequestImpact(0.14f, 1.0f);
         }
     }
 }

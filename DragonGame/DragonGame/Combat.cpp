@@ -2,6 +2,7 @@
 #include "Robot.h"
 #include "Renderer.h"
 #include "Sound.h"
+#include "Impact.h"
 
 namespace
 {
@@ -80,7 +81,10 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
         if (attacker.attackFromGrab && victim.state == RobotActionState::Grabbed)
         {
             ApplyGrabbedFlinch(victim);
-            PlayGameSound(heavyEnough(attack) ? SoundId::HitHeavy : SoundId::HitLight);
+
+            const bool hv = heavyEnough(attack);
+            PlayGameSound(hv ? SoundId::HitHeavy : SoundId::HitLight);
+            RequestImpact(hv ? 0.07f : 0.045f, hv ? 0.45f : 0.28f);
             return true;
         }
 
@@ -92,11 +96,13 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
         {
             StartRobotDown(victim, attacker.pos, attack.knockSpeed * 1.4f);
             PlayGameSound(SoundId::HitHeavy);
+            RequestImpact(0.085f, 0.55f);
         }
         else
         {
             StartRobotHit(victim, attacker.pos, attack.knockSpeed);
             PlayGameSound(SoundId::HitLight);
+            RequestImpact(0.045f, 0.30f);
         }
 
         return true;

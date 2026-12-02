@@ -15,6 +15,7 @@
 #include "Combat.h"
 #include "Special.h"
 #include "Sound.h"
+#include "Impact.h"
 #include "Hud.h"
 #include "Screenshot.h"
 
@@ -82,6 +83,7 @@ namespace
         ResetRobot(player, glm::vec3(0.0f, 0.0f, -startGap), 0.0f);
         ResetRobot(enemy, glm::vec3(0.0f, 0.0f, startGap), 180.0f);
         ResetCamera(camera);
+        ClearImpact();
     }
 
     void Update(const InputState& input, float dt)
@@ -279,6 +281,10 @@ int main(int argc, char** argv)
         float dt = static_cast<float>(now - prevFrame);
         prevFrame = now;
         if (dt > 0.05f) dt = 0.05f;     // 창을 끌거나 멈췄다 돌아올 때 튀지 않게
+
+        // 타격 순간의 히트스톱. 여기서부터 dt 는 "게임 시간" 이다.
+        // (UpdateImpact 내부 타이머는 실제 시간으로 돈다)
+        dt = UpdateImpact(dt);
 
         PollInput(window, input);
         if (input.quitPressed)
