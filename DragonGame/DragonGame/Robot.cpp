@@ -81,13 +81,17 @@ namespace
     {
         if (type == 1)                                  // 펀치 3단
         {
-            if (step == 1) return { false, true,  0.22f,  4, 2.0f };   // 1타 왼손 잽
-            if (step == 2) return { false, false, 0.24f,  7, 3.0f };   // 2타 오른손 스트레이트
-            return             { false, false, 0.26f, 12, 4.5f };      // 3타 어퍼컷
+            // 넉백은 "마지막 타만 크게". 중간 타가 세게 밀면 상대가 사거리 밖으로
+            // 나가서 다음 타가 빗나간다 (돌려차기 4.0 이 그래서 하이킥을 빗나가게 했다).
+            // 공격 중에는 이동 입력이 막혀 있어서, 중간 타가 밀어내면 따라붙을 방법이
+            // StepForward 밖에 없다. 그래서 중간 타의 넉백은 사실상 0 으로 둔다.
+            if (step == 1) return { false, true,  0.22f,  4, 0.0f };   // 1타 왼손 잽
+            if (step == 2) return { false, false, 0.24f,  7, 0.4f };   // 2타 오른손 스트레이트
+            return             { false, false, 0.26f, 12, 4.5f };      // 3타 어퍼컷 (마무리)
         }
                                                         // 킥 2단
-        if (step == 1)     return { true,  false, 0.28f, 10, 4.0f };   // 1타 오른발 돌려차기
-        return                 { true,  false, 0.30f, 16, 6.0f };      // 2타 360도 하이킥
+        if (step == 1)     return { true,  false, 0.28f, 10, 0.6f };   // 1타 오른발 돌려차기
+        return                 { true,  false, 0.30f, 16, 6.0f };      // 2타 360도 하이킥 (마무리)
     }
 
     // 맞는 순간 움츠렸다가 풀리는 자세
@@ -658,15 +662,26 @@ namespace
                     r.isAttackActive = true;
                     StepForward(r, 3.8f * (1.0f - sClamp), dt);
                     r.bodyBobY = Lerp(-0.22f, 0.14f, s);
-                    r.pelvisTwistY = Lerp(-10.0f, 25.0f, sClamp);
+                    // 정점에서 골반+상체가 합쳐 +63도나 돌아가 있었다.
+                    // 팔이 뻗는 "앞" 방향이 그만큼 옆으로 틀어져 주먹이 상대를 비껴갔다.
+                    // 몸이 상대를 거의 정면으로 마주본 상태에서 주먹이 도착하게 줄인다.
+                    r.pelvisTwistY = Lerp(-10.0f, 10.0f, sClamp);
                     r.torsoPitchX = Lerp(28.0f, -20.0f, s);
-                    r.torsoTwistY = Lerp(-55.0f, 38.0f, sClamp);
+                    r.torsoTwistY = Lerp(-55.0f, 5.0f, sClamp);
                     r.torsoRollZ = Lerp(18.0f, -15.0f, sClamp);
                     r.headYaw = -(r.pelvisTwistY + r.torsoTwistY);
                     r.headPitch = Lerp(10.0f, -18.0f, sClamp);
-                    r.rShoulderX = Lerp(35.0f, -150.0f, s);
-                    r.rShoulderZ = Lerp(-24.0f, -5.0f, sClamp);
-                    r.rElbowX = Lerp(-75.0f, -65.0f, sClamp);
+                    // 주먹이 몸 바깥(-X)으로 0.6, 머리 위(y 2.6)까지 올라가서
+                    // 상대 머리(x 0, y 2.15) 와 어느 거리에서도 닿지 않았다.
+                    // 팔을 몸 안쪽으로 넘기고(+Z 회전) 덜 치켜올려 턱 높이에서 끝나게 한다.
+                    // 주먹이 몸 바깥(-X 0.6)과 머리 위(y 2.6)로 가고, z 로는 오히려
+                    // 몸 뒤(-0.24)에 머물러서 어느 거리에서도 닿지 않았다.
+                    //  - rShoulderZ 를 +로 올려 팔을 몸 안쪽(중심선)으로 넘긴다
+                    //  - 팔꿈치(-65)가 전완을 다시 수직으로 접어 전진 성분을 지웠다.
+                    //    어깨를 덜 치켜올리고(-105) 팔꿈치를 펴서(-25) 앞위로 뻗게 한다
+                    r.rShoulderX = Lerp(35.0f, -95.0f, s);
+                    r.rShoulderZ = Lerp(-24.0f, 20.0f, sClamp);
+                    r.rElbowX = Lerp(-75.0f, -15.0f, sClamp);
                     r.rFistScale = Lerp(1.0f, 1.60f, std::sin(sClamp * 3.14159f));
                     r.lShoulderX = Lerp(-35.0f, 25.0f, sClamp);
                     r.rHipX = Lerp(-42.0f, 15.0f, sClamp);  r.rKneeX = Lerp(78.0f, 5.0f, sClamp);
@@ -772,7 +787,18 @@ namespace
                     r.isAttackActive = true;
                     StepForward(r, 3.5f * (1.0f - s), dt);
                     r.bodyBobY = Lerp(-0.11f, 0.08f, arc);
-                    r.spinYawOffset = Lerp(-25.0f, 360.0f, s);
+                    // 회전을 다리 뻗기보다 "늦게" 따라오게 한다.
+                    //
+                    // s 를 그대로 쓰면 발이 상대 정면을 지나는 시점(s=0.2)에
+                    // 무릎이 아직 36도 접혀 있어 닿을락 말락 하고(여유 7cm),
+                    // 정작 다리가 완전히 뻗는 s=0.5 에는 몸이 120도 돌아가 등지고 있다.
+                    // 게다가 그 7cm 구간은 한 프레임보다 좁아(60fps 에서 s 가 0.27->0.44 로
+                    // 건너뛴다) 실제로는 거의 빗나간다.
+                    //
+                    // s^2.36 으로 늦추면 다리가 최대로 뻗는 순간(s=0.5)에 회전이 50도라
+                    // 발이 정확히 상대를 향한다. 겹침 여유가 7cm -> 37cm 로 늘고
+                    // 사거리도 1.3 -> 1.6 이 된다. 한 바퀴(360도)는 그대로 돈다.
+                    r.spinYawOffset = Lerp(-25.0f, 360.0f, std::pow(s, 2.36f));
                     r.torsoTwistY = Lerp(-40.0f, 20.0f, s);
                     r.torsoRollZ = Lerp(0.0f, -40.0f, arc);
                     r.torsoPitchX = Lerp(0.0f, -14.0f, arc);
