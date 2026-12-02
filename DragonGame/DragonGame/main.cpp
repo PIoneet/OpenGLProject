@@ -97,7 +97,17 @@ namespace
             //  [추가] 펀치(J), 킥(L), 회피(Left Shift) 입력 연결
             if (input.punchPressed) StartRobotPunch(player);
             if (input.kickPressed)  StartRobotKick(player);
-            if (input.dodgePressed) StartRobotDodge(player);
+            if (input.dodgePressed)
+            {
+                const RobotActionState before = player.state;
+                StartRobotDodge(player, input.move);
+
+                if (player.state == RobotActionState::Dodge && before != RobotActionState::Dodge)
+                {
+                    PlayGameSound(SoundId::Whoosh);
+                    RequestImpact(0.0f, 0.14f);   // 멈추지는 않고 카메라만 살짝 흔든다
+                }
+            }
 
             // K : 조건이 맞으면 필살기, 아니면 잡기를 시도한다
             if (input.specialPressed)
@@ -194,7 +204,7 @@ namespace
             "---------------- 조작법 ----------------\n"
             "  W / A / S / D   : 이동 (전진/좌/후진/우)\n"
             "  J / L           : 펀치 (3단 콤보) / 킥 (2단 콤보)\n"
-            "  Left Shift      : 회피 스텝\n"
+            "  Left Shift / C  : 스웨이 (방향키와 함께 누르면 그 방향으로)\n"
             "  <- / ->         : 방향 회전\n"
             "  Space           : 점프\n"
             "  K               : 잡기 / 필살기 (조건이 맞으면 발동)\n"

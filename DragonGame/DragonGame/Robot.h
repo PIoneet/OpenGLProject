@@ -159,6 +159,11 @@ struct Robot
     bool  dodgeSucceeded{ false };              // 이번 회피가 상대 공격을 피했는가 (조건 4)
     float dodgeCreditTimer{ 0.0f };             // 회피 성공이 유효한 남은 시간
 
+    // ---- 스웨이(회피) ----
+    glm::vec3 dodgeDir{ 0.0f };                 // 빠지는 방향 (월드 수평 단위벡터)
+    glm::vec2 dodgeLocal{ 0.0f, -1.0f };        // 로봇 기준 (x 좌우 / y 앞뒤) - 자세 기울기에 쓴다
+    float     dodgeCooldown{ 0.0f };            // 연타 방지
+
     // 필살기 중 두 로봇의 상대 위치를 맞추기 위한 값 (잡은 쪽이 써 준다)
     glm::vec3 holdPos{ 0.0f };
     float     holdYawDeg{ 0.0f };
@@ -202,7 +207,12 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
 // ---- 새로 추가된 액션 트리거 함수 (main.cpp 에서 키 입력 시 호출) ----
 void StartRobotPunch(Robot& r);
 void StartRobotKick(Robot& r);
-void StartRobotDodge(Robot& r);
+// 스웨이(회피). moveInput 방향으로 몸을 뺀다. 입력이 없으면 뒤로 뺀다.
+// 기본 상태에서, 그리고 공격 모션 후반부에서 캔슬로 나간다.
+void StartRobotDodge(Robot& r, const glm::vec2& moveInput);
+
+// 스웨이 무적 구간인가. 이 동안의 공격은 피해 없이 지나간다.
+bool IsRobotInvulnerable(const Robot& r);
 
 RobotParts ComputeRobotParts(const Robot& r);
 void       DrawRobot(const RobotParts& parts, const RobotPalette& palette);

@@ -501,35 +501,49 @@ namespace
         r.rAnkleX = Lerp(-8.0f, 0.0f, w);
     }
 
-    void UpdateDodgePose(Robot& r, float dt)
-    {
-        const float t = r.stateTimer / r.stateDuration;
-        StepForward(r, 9.5f * (1.0f - t), dt);
+    // ---- 스웨이(회피) ----
+    // 원래 회피는 방향에 상관없이 무조건 "앞으로" 돌진했고 무적도 없어서,
+    // 피해를 그대로 맞으면서 상대 품으로 뛰어드는 동작이었다.
+    const float swayDuration = 0.38f;
+    const float swayDistance = 2.00f;    // 전체 이동 거리
+    const float swayInvulStart = 0.06f;  // 무적 시작 (정규화 t)
+    const float swayInvulEnd = 0.62f;    // 무적 끝
+    const float swayCooldown = 0.26f;    // 연타 방지
 
-        if (t < 0.5f)
-        {
-            const float s = EaseOut(t / 0.5f);
-            r.bodyBobY = Lerp(0.0f, -0.18f, s);
-            r.torsoPitchX = Lerp(0.0f, 28.0f, s);
-            r.torsoTwistY = Lerp(-20.0f, 25.0f, s);
-            r.headYaw = -r.torsoTwistY;
-            r.rHipX = Lerp(12.0f, -38.0f, s);  r.rKneeX = Lerp(20.0f, 65.0f, s);
-            r.lHipX = Lerp(-15.0f, 32.0f, s);  r.lKneeX = Lerp(20.0f, 45.0f, s);
-            r.rShoulderX = Lerp(-45.0f, -20.0f, s);
-            r.lShoulderX = Lerp(-60.0f, -80.0f, s);
-        }
-        else
-        {
-            const float s = EaseIn((t - 0.5f) / 0.5f);
-            r.bodyBobY = Lerp(-0.18f, 0.0f, s);
-            r.torsoPitchX = Lerp(28.0f, 0.0f, s);
-            r.torsoTwistY = Lerp(25.0f, -20.0f, s);
-            r.headYaw = -r.torsoTwistY;
-            r.rHipX = Lerp(-38.0f, 12.0f, s);  r.rKneeX = Lerp(65.0f, 20.0f, s);
-            r.lHipX = Lerp(32.0f, -15.0f, s);  r.lKneeX = Lerp(45.0f, 20.0f, s);
-            r.rShoulderX = Lerp(-20.0f, -45.0f, s);
-            r.lShoulderX = Lerp(-80.0f, -60.0f, s);
-        }
+    // 빠지는 방향으로 몸을 기울여 "그 쪽으로 뺀다"가 보이게 한다.
+    void UpdateDodgePose(Robot& r, float t)
+    {
+        // 중간에 가장 깊이 숙였다가 돌아온다
+        const float s = (t < 0.45f) ? EaseOut(t / 0.45f)
+                                    : 1.0f - EaseIn((t - 0.45f) / 0.55f);
+
+        const float fwd = r.dodgeLocal.y;    // +앞 / -뒤
+        const float side = r.dodgeLocal.x;   // +화면오른쪽 / -왼쪽
+        const float sideAbs = std::fabs(side);
+
+        r.bodyBobY = Lerp(0.0f, -0.16f, s);
+
+        // torsoPitchX 양수 = 앞으로 숙임. 파고들 때(fwd +1) 숙이고 뺄 때(fwd -1) 젖힌다.
+        r.torsoPitchX = Lerp(0.0f, 26.0f * fwd + 8.0f * sideAbs, s);
+        // torsoRollZ 양수 = -X(화면 오른쪽)로 기운다
+        r.torsoRollZ = Lerp(0.0f, 26.0f * side, s);
+        r.torsoTwistY = Lerp(-20.0f, -20.0f + 28.0f * side, s);
+        r.headYaw = -r.torsoTwistY;
+        r.headPitch = Lerp(0.0f, -10.0f * fwd, s);
+
+        // 가드는 올린 채로 뺀다 (회피 중에도 방어 자세)
+        r.lShoulderX = Lerp(-60.0f, -90.0f, s);
+        r.rShoulderX = Lerp(-45.0f, -80.0f, s);
+        r.lElbowX = Lerp(-85.0f, -98.0f, s);
+        r.rElbowX = Lerp(-100.0f, -108.0f, s);
+
+        // 다리 : 미끄러지는 쪽으로 벌리고 무릎을 죽인다
+        r.lHipX = Lerp(-15.0f, -15.0f - 36.0f * fwd, s);
+        r.rHipX = Lerp(12.0f, 12.0f + 36.0f * fwd, s);
+        r.lKneeX = Lerp(20.0f, 46.0f, s);
+        r.rKneeX = Lerp(20.0f, 46.0f, s);
+        r.lHipZ = Lerp(0.0f, 20.0f * side, s);
+        r.rHipZ = Lerp(0.0f, 20.0f * side, s);
     }
 
     void UpdateAttackPose(Robot& r, float dt)
@@ -938,13 +952,49 @@ void StartRobotKick(Robot& r)
     }
 }
 
-void StartRobotDodge(Robot& r)
+void StartRobotDodge(Robot& r, const glm::vec2& moveInput)
 {
-    if (r.onGround && r.state == RobotActionState::IdleMove)
-    {
-        ResetCombatModifiers(r);
-        ChangeState(r, RobotActionState::Dodge, 0.35f);
-    }
+    if (!r.onGround) return;
+    if (r.dodgeCooldown > 0.0f) return;
+
+    // 기본 상태에서, 그리고 공격 모션 후반부(62% 이후)에서 캔슬로 나간다.
+    // 공격을 지르고 나서 바로 몸을 뺄 수 있어야 치고 빠지는 맛이 산다.
+    const bool fromIdle = (r.state == RobotActionState::IdleMove);
+    const bool cancelFromAttack =
+        r.state == RobotActionState::Attack && !r.attackFromGrab &&
+        r.stateDuration > 0.0f && (r.stateTimer / r.stateDuration) >= 0.62f;
+
+    if (!fromIdle && !cancelFromAttack) return;
+
+    // 방향 : 입력이 없으면 뒤로 뺀다
+    glm::vec2 dir = moveInput;
+    if (glm::dot(dir, dir) < 0.04f) dir = glm::vec2(0.0f, -1.0f);
+    else                            dir = glm::normalize(dir);
+
+    r.dodgeLocal = dir;
+
+    const float yaw = glm::radians(r.yawDeg);
+    const glm::vec3 forward{ std::sin(yaw), 0.0f, std::cos(yaw) };
+    const glm::vec3 right{ -std::cos(yaw), 0.0f, std::sin(yaw) };   // 화면 오른쪽
+    r.dodgeDir = glm::normalize(forward * dir.y + right * dir.x);
+
+    r.isAttackActive = false;
+    r.attackFromGrab = false;
+    r.comboQueued = false;
+    r.comboStep = 0;
+    r.comboWindowTimer = 0.0f;
+
+    ResetCombatModifiers(r);
+    ChangeState(r, RobotActionState::Dodge, swayDuration);
+}
+
+bool IsRobotInvulnerable(const Robot& r)
+{
+    if (r.state != RobotActionState::Dodge || r.stateDuration <= 0.0f)
+        return false;
+
+    const float t = r.stateTimer / r.stateDuration;
+    return t >= swayInvulStart && t <= swayInvulEnd;
 }
 
 void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
@@ -960,6 +1010,12 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
     {
         r.grabFlinch -= dt * 4.0f;
         if (r.grabFlinch < 0.0f) r.grabFlinch = 0.0f;
+    }
+
+    if (r.dodgeCooldown > 0.0f)
+    {
+        r.dodgeCooldown -= dt;
+        if (r.dodgeCooldown < 0.0f) r.dodgeCooldown = 0.0f;
     }
 
     if (r.dodgeCreditTimer > 0.0f)
@@ -1017,13 +1073,24 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
     }
 
     case RobotActionState::Dodge:
-        UpdateDodgePose(r, dt);
+    {
+        const float t = glm::clamp(r.stateTimer / r.stateDuration, 0.0f, 1.0f);
+
+        // 거리 곡선 D*(1-(1-t)^3) 의 미분. 초반에 확 빠지고 끝에서 멎는다.
+        const float speed = swayDistance * 3.0f * (1.0f - t) * (1.0f - t) / swayDuration;
+        r.pos += r.dodgeDir * speed * dt;
+        ClampInsideRoom(r.pos, RobotSpec::bodyRadius);
+
+        UpdateDodgePose(r, t);
+
         if (r.stateTimer >= r.stateDuration)
         {
+            r.dodgeCooldown = swayCooldown;
             ResetCombatModifiers(r);
             ChangeState(r, RobotActionState::IdleMove);
         }
         break;
+    }
 
     case RobotActionState::Attack:
         // 공격 중에도 살짝 방향 전환은 허용하면 조작감이 좋아짐

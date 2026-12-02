@@ -8,6 +8,7 @@ namespace
 {
     const glm::vec3 bodyBoxColor{ 0.25f, 0.95f, 0.45f };    // 피격 판정 구 (초록)
     const glm::vec3 attackBoxColor{ 1.00f, 0.25f, 0.20f };  // 공격 판정 구 (빨강)
+    const glm::vec3 invulBoxColor{ 0.30f, 0.85f, 1.00f };   // 스웨이 무적 중 (하늘)
 
     bool heavyEnough(const AttackHit& a)
     {
@@ -55,7 +56,9 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
         glm::vec3 d = victim.pos - attacker.pos;
         d.y = 0.0f;
 
-        if (victim.state == RobotActionState::Dodge && glm::dot(d, d) < 2.2f * 2.2f)
+        // 단순히 회피 중이 아니라 "무적 구간" 이었을 때만 인정한다.
+        // 몸을 뺀 타이밍이 맞아야 카운터(조건 4)가 열린다.
+        if (IsRobotInvulnerable(victim) && glm::dot(d, d) < 2.4f * 2.4f)
         {
             victim.dodgeSucceeded = true;
             victim.dodgeCreditTimer = 1.5f;
@@ -69,6 +72,17 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
     {
         if (!SpheresOverlap(attack.sphere, body[i]))
             continue;
+
+        // 스웨이 무적 : 맞을 자리였는데 몸을 뺐다.
+        // 이번 모션은 헛친 것으로 확정하고(attackHitDealt) 피해는 주지 않는다.
+        if (IsRobotInvulnerable(victim))
+        {
+            victim.dodgeSucceeded = true;
+            victim.dodgeCreditTimer = 1.5f;
+            attacker.attackHitDealt = true;
+            PlayGameSound(SoundId::Whoosh);
+            return false;
+        }
 
         // 머리에 맞으면 추가 피해 (i == 1 이 머리)
         const int damage = (i == 1) ? attack.damage + attack.damage / 2 : attack.damage;
@@ -115,8 +129,11 @@ void DrawHitboxDebug(const Robot& r, const RobotParts& parts)
 {
     HitSphere body[2];
     const int count = GetBodyHitSpheres(parts, body);
+
+    // 스웨이 무적 구간에는 색을 바꿔서 몇 프레임이나 무적인지 눈으로 볼 수 있게 한다
+    const glm::vec3 color = IsRobotInvulnerable(r) ? invulBoxColor : bodyBoxColor;
     for (int i = 0; i < count; ++i)
-        DrawSphereBox(body[i], bodyBoxColor);
+        DrawSphereBox(body[i], color);
 
     AttackHit attack;
     if (GetActiveAttack(r, parts, attack))

@@ -48,7 +48,10 @@ void PollInput(GLFWwindow* window, InputState& out)
     out.jumpPressed = JustPressed(Down(window, GLFW_KEY_SPACE), gPrevJump);
     out.punchPressed = JustPressed(Down(window, GLFW_KEY_J), gPrevPunch);
     out.kickPressed = JustPressed(Down(window, GLFW_KEY_L), gPrevKick);
-    out.dodgePressed = JustPressed(Down(window, GLFW_KEY_LEFT_SHIFT), gPrevDodge);
+    // Shift 는 수식키라 일부 환경(오버레이, 입력 도구)에서 삼켜진다.
+    // 같은 동작을 C 에도 붙여 둔다.
+    out.dodgePressed = JustPressed(
+        Down(window, GLFW_KEY_LEFT_SHIFT) || Down(window, GLFW_KEY_C), gPrevDodge);
     out.specialPressed = JustPressed(Down(window, GLFW_KEY_K), gPrevSpecial);
     out.resetPressed = JustPressed(Down(window, GLFW_KEY_I), gPrevReset);
 
