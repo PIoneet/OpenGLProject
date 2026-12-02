@@ -98,13 +98,20 @@ namespace
         const glm::vec3 forward = RobotForward(victim);
         const glm::vec3 side{ -forward.z, 0.0f, forward.x };
 
+        // 쓰러진 상대를 밟을 때는 머리가 바닥 근처(y 0.3)에 있다.
+        // 그대로 옆에 서면 카메라가 낮아 바닥만 보이고,
+        // 머리보다 아래를 겨누면 아예 바닥 밑을 본다.
+        // 머리가 낮을수록 카메라를 올리고, 겨냥 하향은 줄인다.
+        const float lowness = glm::clamp((1.7f - victimHead.y) / 1.4f, 0.0f, 1.0f);
+
         outPos = victimHead
             + forward * faceFront
             + side * faceSide
-            + glm::vec3(0.0f, faceLift, 0.0f);
+            + glm::vec3(0.0f, faceLift + lowness * 1.5f, 0.0f);
 
         // 머리만 정확히 보면 무릎이 화면 밖으로 나간다. 조금 아래를 겨눈다.
-        outTarget = victimHead - glm::vec3(0.0f, faceAimDrop, 0.0f);
+        // 단 누워 있을 때는 내려다보는 각이라 하향 겨냥이 필요 없다.
+        outTarget = victimHead - glm::vec3(0.0f, faceAimDrop * (1.0f - lowness), 0.0f);
 
         ClampCameraInsideRoom(outPos, 0.15f);
     }

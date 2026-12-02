@@ -167,9 +167,13 @@ namespace
 
         DrawStage();
 
-        // 1인칭 구간에서는 플레이어 본인을 그리지 않는다.
-        // 카메라가 눈 위치에 있어서, 자기 팔다리가 화면을 통째로 가린다.
-        if (camera.firstPersonWeight < 0.75f)
+        // 1인칭 구간에서는 보통 플레이어 본인을 그리지 않는다.
+        // 카메라가 눈 위치에 있어서 자기 팔이 화면을 통째로 가리기 때문이다.
+        // 다만 밟기는 "내 다리가 내려오는 것" 자체가 연출의 핵심이라 예외로 그린다.
+        const bool hideSelf = camera.firstPersonWeight >= 0.75f
+            && player.special != SpecialKind::Stomp;
+
+        if (!hideSelf)
             DrawRobot(playerParts, PlayerPalette());
 
         DrawRobot(enemyParts, EnemyPalette());

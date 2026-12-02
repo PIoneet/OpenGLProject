@@ -16,6 +16,31 @@ namespace
         return std::sqrt(dx * dx + dz * dz);
     }
 
+    const float holdGap = 0.95f;   // 붙들고 있을 때 두 로봇 중심 사이 거리
+
+    // 상대를 내 정면 holdGap 거리에 붙들어 둔다.
+    //
+    // 상대가 벽에 막혀 더 앞으로 못 가는 경우가 문제다. 그대로 두면
+    // 잡은 쪽이 계속 파고들어 두 로봇이 "완전히 겹친다"(벽꽂기에서 실제로 그랬다).
+    // 그래서 간격이 무너지면 상대를 미는 대신 잡은 쪽을 뒤로 물린다.
+    void HoldVictimInFront(Robot& attacker, Robot& victim)
+    {
+        const glm::vec3 forward = RobotForward(attacker);
+
+        victim.pos = attacker.pos + forward * holdGap;
+        victim.pos.y = 0.0f;
+        victim.yawDeg = attacker.yawDeg + 180.0f;
+        ClampInsideRoom(victim.pos, RobotSpec::bodyRadius);
+
+        if (PlanarDistance(attacker.pos, victim.pos) < holdGap - 0.01f)
+        {
+            const glm::vec3 pulled = victim.pos - forward * holdGap;
+            attacker.pos.x = pulled.x;
+            attacker.pos.z = pulled.z;
+            ClampInsideRoom(attacker.pos, RobotSpec::bodyRadius);
+        }
+    }
+
     int SpecialDamage(SpecialKind kind)
     {
         switch (kind)
@@ -115,12 +140,7 @@ void UpdateSpecial(Robot& attacker, Robot& victim, float dt)
     // ---- 잡고 있는 동안 : 상대를 내 정면에 붙들어 둔다 ----
     if (IsRobotGrabbing(attacker) && victim.state == RobotActionState::Grabbed)
     {
-        const glm::vec3 forward = RobotForward(attacker);
-
-        victim.pos = attacker.pos + forward * 0.95f;
-        victim.pos.y = 0.0f;
-        victim.yawDeg = attacker.yawDeg + 180.0f;
-        ClampInsideRoom(victim.pos, RobotSpec::bodyRadius);
+        HoldVictimInFront(attacker, victim);
     }
     // 한쪽만 풀렸으면 양쪽 다 정리한다
     else if (IsRobotGrabbing(attacker) || victim.state == RobotActionState::Grabbed)
@@ -132,16 +152,9 @@ void UpdateSpecial(Robot& attacker, Robot& victim, float dt)
     if (attacker.state == RobotActionState::Ultimate &&
         victim.state == RobotActionState::Suffer)
     {
-        const glm::vec3 forward = RobotForward(attacker);
-
         // 밟기는 상대가 누운 자리를 그대로 두고, 나머지는 정면에 붙여 둔다
         if (attacker.special != SpecialKind::Stomp)
-        {
-            victim.pos = attacker.pos + forward * 0.95f;
-            victim.pos.y = 0.0f;
-            victim.yawDeg = attacker.yawDeg + 180.0f;
-            ClampInsideRoom(victim.pos, RobotSpec::bodyRadius);
-        }
+            HoldVictimInFront(attacker, victim);
 
         // ---- 타격 시점 : 피해 + 사운드 (한 번만) ----
         if (attacker.isAttackActive && !attacker.attackHitDealt)
