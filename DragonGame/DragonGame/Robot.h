@@ -143,6 +143,10 @@ struct Robot
     float rFistScale{ 1.0f };
     float rFootScale{ 1.0f };
 
+    // 이번 공격에서 "성큼 다가가는" 속도. 다운 추격타가 쓴다.
+    // 넉백으로 멀어진 상대까지 거리를 좁혀 주지 않으면 발이 닿지 않는다.
+    float lungeSpeed{ 0.0f };
+
     // 피격 넉백 속도 (Hit 상태에서 감쇠하며 밀려난다)
     glm::vec3 knockVel{ 0.0f };
 
@@ -155,7 +159,10 @@ struct Robot
 
     // ---- 필살기 / 잡기 ----
     SpecialKind special{ SpecialKind::None };   // 진행 중인 필살기 종류
-    float downLieTimer{ 0.0f };                 // Down 상태에서 누워 있는 시간
+    float downLieTimer{ 0.0f };                 // 이번 Down 에서 누워 있을 시간
+    // 쓰러지는 방향. +1 = 등으로 눕는다(뒤로), -1 = 앞으로 엎어진다.
+    // 맞은 모션이 몸을 앞으로 접었으면 -1 로 둬야 눕는 방향이 뒤집히지 않는다.
+    float downDir{ 1.0f };
     bool  dodgeSucceeded{ false };              // 이번 회피가 상대 공격을 피했는가 (조건 4)
     float dodgeCreditTimer{ 0.0f };             // 회피 성공이 유효한 남은 시간
 
