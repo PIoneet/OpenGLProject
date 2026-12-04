@@ -96,7 +96,9 @@ namespace
         {
             //  [추가] 펀치(J), 킥(L), 회피(Left Shift) 입력 연결
             if (input.punchPressed) StartRobotPunch(player);
-            if (input.kickPressed)  StartRobotKick(player);
+            // L : 상대가 쓰러져 있고 가까우면 다운 추격타, 아니면 평소 킥 콤보
+            if (input.kickPressed && !TryGroundKick(player, enemy))
+                StartRobotKick(player);
             if (input.dodgePressed)
             {
                 const RobotActionState before = player.state;

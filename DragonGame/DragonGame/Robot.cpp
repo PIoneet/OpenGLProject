@@ -90,8 +90,14 @@ namespace
             return             { false, false, 0.26f, 12, 4.5f };      // 3타 어퍼컷 (마무리)
         }
                                                         // 킥 2단
-        if (step == 1)     return { true,  false, 0.28f, 10, 0.6f };   // 1타 오른발 돌려차기
-        return                 { true,  false, 0.30f, 16, 6.0f };      // 2타 360도 하이킥 (마무리)
+        if (type == 2)
+        {
+            if (step == 1) return { true,  false, 0.28f, 10, 0.6f };   // 1타 오른발 돌려차기
+            return             { true,  false, 0.30f, 16, 6.0f };      // 2타 360도 하이킥 (마무리)
+        }
+
+        // 다운 추격타 : 누운 상대를 밟는다. 넉백은 없다(이미 바닥이다).
+        return { true, false, 0.32f, 9, 0.0f };
     }
 
     // 맞는 순간 움츠렸다가 풀리는 자세
@@ -126,6 +132,14 @@ namespace
     const float downFallSec = 0.45f;
     const float downLieSec = 1.30f;
     const float downRiseSec = 0.70f;
+
+    // 필살기를 맞은 뒤에는 더 빨리 일어난다.
+    // 연출이 이미 길어서(1.5~1.8초) 거기에 2초를 더 누워 있으면 흐름이 끊긴다.
+    const float downLieAfterSpecial = 0.40f;
+
+    // 쓰러진 상대를 발로 찍는 추격타
+    const float groundKickRange = 1.75f;   // 중심 거리
+    const float groundKickSec = 0.68f;
 
     void UpdateDownPose(Robot& r, float phase)   // phase : 0 넘어짐 ~ 1 완전히 누움
     {
@@ -441,6 +455,10 @@ namespace
         {
             if (step == 1)      ChangeState(r, RobotActionState::Attack, 0.52f); // 1타: 오른발 돌려차기
             else                ChangeState(r, RobotActionState::Attack, 0.62f); // 2타: 360도 회전 하이킥
+        }
+        else
+        {
+            ChangeState(r, RobotActionState::Attack, groundKickSec);             // 다운 추격타
         }
     }
 
@@ -857,6 +875,59 @@ namespace
                 }
             }
         }
+        else
+        {
+            // [다운 추격타] 누워 있는 상대를 오른발로 내리찍는다.
+            // 필살기(밟기)와 달리 조건부로 나가는 평범한 공격이라 짧고 약하다.
+            if (t < 0.34f)
+            {
+                // 다리를 높이 든다
+                const float s = EaseOut(t / 0.34f);
+                r.isAttackActive = false;
+                r.bodyBobY = Lerp(0.0f, 0.10f, s);
+                r.torsoPitchX = Lerp(0.0f, -14.0f, s);
+                r.headPitch = Lerp(0.0f, 24.0f, s);      // 발밑을 내려다본다
+                r.rHipX = Lerp(12.0f, -96.0f, s);
+                r.rKneeX = Lerp(20.0f, 74.0f, s);
+                r.rAnkleX = Lerp(-8.0f, -20.0f, s);
+                r.lHipX = Lerp(-15.0f, 4.0f, s);
+                r.lKneeX = Lerp(20.0f, 12.0f, s);
+                r.lShoulderX = Lerp(-60.0f, -34.0f, s);
+                r.rShoulderX = Lerp(-45.0f, -26.0f, s);
+            }
+            else if (t < 0.56f)
+            {
+                // 내리찍는다
+                const float s = EaseIn((t - 0.34f) / 0.22f);
+                r.isAttackActive = true;
+                r.bodyBobY = Lerp(0.10f, -0.18f, s);
+                r.torsoPitchX = Lerp(-14.0f, 26.0f, s);
+                r.headPitch = Lerp(24.0f, 34.0f, s);
+                r.rHipX = Lerp(-96.0f, -28.0f, s);
+                r.rKneeX = Lerp(74.0f, 4.0f, s);
+                r.rAnkleX = Lerp(-20.0f, 26.0f, s);
+                r.lHipX = Lerp(4.0f, 10.0f, s);
+                r.lKneeX = Lerp(12.0f, 18.0f, s);
+                r.rFootScale = 1.0f + 1.6f * (s - s * s);   // 닿는 순간 발이 커진다
+            }
+            else
+            {
+                // 다리를 거둔다
+                const float s = EaseIn((t - 0.56f) / 0.44f);
+                r.isAttackActive = false;
+                r.bodyBobY = Lerp(-0.18f, 0.0f, s);
+                r.torsoPitchX = Lerp(26.0f, 0.0f, s);
+                r.headPitch = Lerp(34.0f, 0.0f, s);
+                r.rHipX = Lerp(-28.0f, 12.0f, s);
+                r.rKneeX = Lerp(4.0f, 20.0f, s);
+                r.rAnkleX = Lerp(26.0f, -8.0f, s);
+                r.lHipX = Lerp(10.0f, -15.0f, s);
+                r.lKneeX = Lerp(18.0f, 20.0f, s);
+                r.lShoulderX = Lerp(-34.0f, -60.0f, s);
+                r.rShoulderX = Lerp(-26.0f, -45.0f, s);
+                r.rFootScale = Lerp(r.rFootScale, 1.0f, s);
+            }
+        }
     }
 }
 
@@ -957,6 +1028,28 @@ void StartRobotKick(Robot& r)
         if (r.stateTimer / r.stateDuration >= 0.45f)
             r.comboQueued = true;
     }
+}
+
+bool TryGroundKick(Robot& attacker, const Robot& victim)
+{
+    if (!attacker.onGround) return false;
+    if (attacker.state != RobotActionState::IdleMove) return false;
+    if (!IsRobotDown(victim) || !victim.IsAlive()) return false;
+
+    glm::vec3 d = victim.pos - attacker.pos;
+    d.y = 0.0f;
+    if (d.x * d.x + d.z * d.z > groundKickRange * groundKickRange) return false;
+
+    BeginAttackStep(attacker, 3, 1);
+    return true;
+}
+
+void HitRobotWhileDown(Robot& r, float extraLieSeconds)
+{
+    if (r.state != RobotActionState::Down) return;
+
+    // 타이머를 되돌려 누운 시간을 늘린다. 넘어지는 구간보다 앞으로는 가지 않는다.
+    r.stateTimer = glm::max(downFallSec, r.stateTimer - extraLieSeconds);
 }
 
 void StartRobotDodge(Robot& r, const glm::vec2& moveInput)
@@ -1250,7 +1343,10 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
             ResetCombatModifiers(r);
             ChangeState(r, RobotActionState::Down,
                 downFallSec + downLieSec + downRiseSec);
-            r.stateTimer = downFallSec;     // 이미 누워 있으므로 넘어지는 구간은 건너뛴다
+
+            // 이미 누워 있으므로 넘어지는 구간은 건너뛰고,
+            // 누워 있는 시간도 downLieAfterSpecial 만 남긴다.
+            r.stateTimer = downFallSec + (downLieSec - downLieAfterSpecial);
         }
         break;
     }

@@ -245,6 +245,13 @@ bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out);
 // 맞는 쪽의 몸 판정용 구 (0 = 몸통, 1 = 머리). 돌려주는 개수는 2.
 int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2]);
 
+// 쓰러진 상대를 발로 찍는 추격타(L). 상대가 누워 있고 사거리 안일 때만 나간다.
+// 나갔으면 true. false 면 호출한 쪽이 평소 킥을 내면 된다.
+bool TryGroundKick(Robot& attacker, const Robot& victim);
+
+// 쓰러진 상대를 또 때렸을 때. 상태를 바꾸지 않고(일어서지 않게) 누운 시간만 늘린다.
+void HitRobotWhileDown(Robot& r, float extraLieSeconds);
+
 // 피격 처리 : 경직(Hit) 상태로 바꾸고 fromPos 반대 방향으로 넉백한다.
 // 공격/회피 중이었다면 그 동작은 취소된다.
 void StartRobotHit(Robot& r, const glm::vec3& fromPos, float knockSpeed);

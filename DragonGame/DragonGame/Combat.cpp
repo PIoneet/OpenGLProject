@@ -102,6 +102,15 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
             return true;
         }
 
+        // 이미 쓰러져 있으면 일으켜 세우지 않는다. 누운 채로 맞고 더 누워 있는다.
+        if (victim.state == RobotActionState::Down)
+        {
+            HitRobotWhileDown(victim, 0.40f);
+            PlayGameSound(SoundId::HitHeavy);
+            RequestImpact(0.07f, 0.45f);
+            return true;
+        }
+
         // 묵직한 공격(어퍼컷 / 킥)은 경직이 아니라 쓰러뜨린다.
         // 쓰러진 상대에게는 필살기 조건 1(밟기)이 성립한다.
         const bool heavy = (attack.damage >= 12);
