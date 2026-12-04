@@ -134,7 +134,9 @@ namespace
         // 허리를 뒤로 90도 가까이 젖혀 등으로 눕는다
         r.torsoPitchX = Lerp(0.0f, -82.0f, s);
         r.headPitch = Lerp(0.0f, 20.0f, s);
-        r.bodyBobY = Lerp(0.0f, -0.78f, s);      // 골반이 바닥 가까이 내려온다
+        // 골반이 바닥 가까이 내려온다. 다리 두께(legThick 0.24)의 절반은 띄워야
+        // 바닥을 뚫지 않는다.
+        r.bodyBobY = Lerp(0.0f, -0.70f, s);
 
         r.lShoulderX = Lerp(-60.0f, 30.0f, s);   // 팔이 널브러진다
         r.rShoulderX = Lerp(-45.0f, 25.0f, s);
@@ -143,10 +145,15 @@ namespace
         r.lShoulderZ = Lerp(15.0f, 55.0f, s);
         r.rShoulderZ = Lerp(-15.0f, -55.0f, s);
 
-        r.lHipX = Lerp(-15.0f, 70.0f, s);        // 다리가 접혀 올라간다
-        r.rHipX = Lerp(12.0f, 62.0f, s);
-        r.lKneeX = Lerp(20.0f, -55.0f, s);
-        r.rKneeX = Lerp(20.0f, -48.0f, s);
+        // [중요] torsoPitchX 는 허리 위만 돌린다. 골반과 다리는 그대로 서 있는 방향이다.
+        // 그래서 hipX 를 양수로 두면 다리가 "아래로" 접혀 바닥 밑으로 들어가 안 보였다.
+        // 누운 몸은 머리가 -z 로 가므로, 다리는 +z 로 뻗어야 한다 -> hipX 는 -90 근처.
+        r.lHipX = Lerp(-15.0f, -90.0f, s);       // 허벅지를 바닥과 나란히
+        r.rHipX = Lerp(12.0f, -90.0f, s);
+        r.lKneeX = Lerp(20.0f, 12.0f, s);        // 무릎을 거의 편 채로 눕는다
+        r.rKneeX = Lerp(20.0f, 7.0f, s);
+        r.lAnkleX = Lerp(-5.0f, -40.0f, s);      // 발끝이 위를 향한다
+        r.rAnkleX = Lerp(-8.0f, -40.0f, s);
     }
 
     // 잡힌 쪽 : 팔이 들린 채 버둥거린다. 맞으면 grabFlinch 만큼 움찔한다.
@@ -1168,13 +1175,20 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
         const float tt = r.stateTimer;
         if (tt < downFallSec)
             UpdateDownPose(r, EaseIn(tt / downFallSec));
-        else if (tt < downFallSec + downLieSec || !r.IsAlive())
+        else if (tt < downFallSec + downLieSec)
             UpdateDownPose(r, 1.0f);
         else
             UpdateDownPose(r, 1.0f - EaseOut((tt - downFallSec - downLieSec) / downRiseSec));
 
-        if (r.IsAlive() && r.stateTimer >= r.stateDuration)
+        if (r.stateTimer >= r.stateDuration)
         {
+            // 연습장이므로 쓰러지면 반드시 다시 일어난다.
+            // 예전에는 체력이 0 이면 영원히 누워 있었는데, 그러면 필살기 조건이
+            // 전부 막혀(EvaluateSpecial 이 죽은 상대를 거른다) 아무것도 못 하게 됐다.
+            // 5단계에서 제대로 된 승패 처리를 넣으면 이 부분을 그걸로 바꾼다.
+            if (!r.IsAlive())
+                r.hp = r.maxHp;
+
             r.knockVel = glm::vec3(0.0f);
             ResetCombatModifiers(r);
             ChangeState(r, RobotActionState::IdleMove);
