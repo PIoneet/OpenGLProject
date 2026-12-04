@@ -15,6 +15,7 @@
 #include "Combat.h"
 #include "Special.h"
 #include "Sound.h"
+#include "Impact.h"
 #include "Hud.h"
 #include "Screenshot.h"
 
@@ -82,6 +83,7 @@ namespace
         ResetRobot(player, glm::vec3(0.0f, 0.0f, -startGap), 0.0f);
         ResetRobot(enemy, glm::vec3(0.0f, 0.0f, startGap), 180.0f);
         ResetCamera(camera);
+        ClearImpact();
     }
 
     void Update(const InputState& input, float dt)
@@ -94,8 +96,20 @@ namespace
         {
             //  [추가] 펀치(J), 킥(L), 회피(Left Shift) 입력 연결
             if (input.punchPressed) StartRobotPunch(player);
-            if (input.kickPressed)  StartRobotKick(player);
-            if (input.dodgePressed) StartRobotDodge(player);
+            // L : 상대가 쓰러져 있고 가까우면 다운 추격타, 아니면 평소 킥 콤보
+            if (input.kickPressed && !TryGroundKick(player, enemy))
+                StartRobotKick(player);
+            if (input.dodgePressed)
+            {
+                const RobotActionState before = player.state;
+                StartRobotDodge(player, input.move);
+
+                if (player.state == RobotActionState::Dodge && before != RobotActionState::Dodge)
+                {
+                    PlayGameSound(SoundId::Whoosh);
+                    RequestImpact(0.0f, 0.14f);   // 멈추지는 않고 카메라만 살짝 흔든다
+                }
+            }
 
             // K : 조건이 맞으면 필살기, 아니면 잡기를 시도한다
             if (input.specialPressed)
@@ -165,9 +179,13 @@ namespace
 
         DrawStage();
 
-        // 1인칭 구간에서는 플레이어 본인을 그리지 않는다.
-        // 카메라가 눈 위치에 있어서, 자기 팔다리가 화면을 통째로 가린다.
-        if (camera.firstPersonWeight < 0.75f)
+        // 1인칭 구간에서는 보통 플레이어 본인을 그리지 않는다.
+        // 카메라가 눈 위치에 있어서 자기 팔이 화면을 통째로 가리기 때문이다.
+        // 다만 밟기는 "내 다리가 내려오는 것" 자체가 연출의 핵심이라 예외로 그린다.
+        const bool hideSelf = camera.firstPersonWeight >= 0.75f
+            && player.special != SpecialKind::Stomp;
+
+        if (!hideSelf)
             DrawRobot(playerParts, PlayerPalette());
 
         DrawRobot(enemyParts, EnemyPalette());
@@ -188,7 +206,7 @@ namespace
             "---------------- 조작법 ----------------\n"
             "  W / A / S / D   : 이동 (전진/좌/후진/우)\n"
             "  J / L           : 펀치 (3단 콤보) / 킥 (2단 콤보)\n"
-            "  Left Shift      : 회피 스텝\n"
+            "  Left Shift / C  : 스웨이 (방향키와 함께 누르면 그 방향으로)\n"
             "  <- / ->         : 방향 회전\n"
             "  Space           : 점프\n"
             "  K               : 잡기 / 필살기 (조건이 맞으면 발동)\n"
@@ -279,6 +297,10 @@ int main(int argc, char** argv)
         float dt = static_cast<float>(now - prevFrame);
         prevFrame = now;
         if (dt > 0.05f) dt = 0.05f;     // 창을 끌거나 멈췄다 돌아올 때 튀지 않게
+
+        // 타격 순간의 히트스톱. 여기서부터 dt 는 "게임 시간" 이다.
+        // (UpdateImpact 내부 타이머는 실제 시간으로 돈다)
+        dt = UpdateImpact(dt);
 
         PollInput(window, input);
         if (input.quitPressed)

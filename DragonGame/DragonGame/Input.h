@@ -21,7 +21,7 @@ struct InputState
     bool jumpPressed{ false };      // Space
     bool punchPressed{ false };     // J : 3단 펀치 콤보
     bool kickPressed{ false };      // L : 2단 킥 콤보
-    bool dodgePressed{ false };     // Left Shift : 회피 스텝
+    bool dodgePressed{ false };     // Left Shift 또는 C : 스웨이(회피)
     bool specialPressed{ false };   // K   (필살기 - 아직 비어 있음)
     bool resetPressed{ false };     // I
     bool quitPressed{ false };      // Q / ESC

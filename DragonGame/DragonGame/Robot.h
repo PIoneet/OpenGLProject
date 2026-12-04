@@ -13,10 +13,6 @@
 //   - 충돌 판정은 ComputeRobotParts 가 돌려주는 "관절 월드 행렬" 과 RobotSpec 의 치수,
 //     그리고 isAttackActive / attackHitDealt 플래그만 본다.
 //   => 그리기 코드와 판정 코드가 같은 행렬에서 갈라지므로 "판정 어긋남" 이 생기지 않는다.
-//
-//  로봇 내부(관절 수, 모션, 상태머신)는 얼마든지 바꿔도 좋다.
-//  위 함수들의 시그니처와 의미만 유지하면 Camera / 충돌 코드는 고칠 필요가 없다.
-//  실제로 1단계의 단일 관절에서 다관절로 통째로 바뀌었지만 Camera.cpp 는 한 줄도 안 바뀌었다.
 // ============================================================
 
 // ---- 로봇 치수와 색 (그리기와 히트박스가 함께 쓴다. 한쪽만 고치면 판정이 어긋난다) ----
@@ -71,8 +67,8 @@ const RobotPalette& EnemyPalette();
 enum class RobotActionState
 {
     IdleMove,   // 기본 가드 / 보행 / 점프
-    Dodge,      // 회피 스텝 (Left Shift)
-    Attack,     // 기본 공격 콤보 (J: 펀치 4단, L: 킥 3단, J->L: 양손 해머 슬램)
+    Dodge,      // 회피 스웨이 (Left Shift / C)
+    Attack,     // 공격 (J: 펀치 4단, L: 킥 3단, J->L: 해머 슬램, 스웨이 중 J/L: 태클/드롭킥)
     Hit,        // 피격
     Down,       // 쓰러짐 (필살기 조건 1) - 넘어졌다가 일어난다
     Grab,       // 잡고 있는 쪽 (필살기 조건 2, 3)
@@ -115,8 +111,8 @@ struct Robot
     float stateTimer{ 0.0f };
     float stateDuration{ 0.0f };
 
-    int   attackType{ 0 };          // 1: 펀치, 2: 킥, 3: 도약 양손 해머 슬램
-    int   comboStep{ 0 };           // 펀치 1~4, 킥 1~3, 해머 슬램 1
+    int   attackType{ 0 };          // 1: 펀치, 2: 킥, 3: 다운 추격타, 4: 양손 해머 슬램, 5: 스웨이 파생기
+    int   comboStep{ 0 };           // 펀치 1~4, 킥 1~3, 스웨이 파생(1: 숄더 태클, 2: 점핑 드롭킥)
     bool  comboQueued{ false };     // 다음 콤보 선입력 예약
     int   queuedAttackType{ 0 };    // 예약된 다음 공격 종류
     int   queuedComboStep{ 0 };     // 예약된 다음 콤보 단계
@@ -150,8 +146,6 @@ struct Robot
     glm::vec3 knockVel{ 0.0f };
 
     // ---- 잡은 채로 때리기 ----
-    // 잡기는 "상태" 가 아니라 "남은 시간" 으로 관리한다.
-    // 때리는 동안에는 상태가 Attack 으로 바뀌지만 잡기는 그대로 유지되어야 하기 때문이다.
     bool  attackFromGrab{ false };   // 지금 공격이 잡은 상태에서 나간 것인가
     float grabHoldRemain{ 0.0f };    // 더 붙잡고 있을 수 있는 시간
     float grabFlinch{ 0.0f };        // 잡힌 쪽이 맞은 직후 움찔하는 양 (1 -> 0 으로 감쇠)
@@ -161,6 +155,11 @@ struct Robot
     float downLieTimer{ 0.0f };                 // Down 상태에서 누워 있는 시간
     bool  dodgeSucceeded{ false };              // 이번 회피가 상대 공격을 피했는가 (조건 4)
     float dodgeCreditTimer{ 0.0f };             // 회피 성공이 유효한 남은 시간
+
+    // ---- 스웨이(회피) ----
+    glm::vec3 dodgeDir{ 0.0f };                 // 빠지는 방향 (월드 수평 단위벡터)
+    glm::vec2 dodgeLocal{ 0.0f, -1.0f };        // 로봇 기준 (x 좌우 / y 앞뒤) - 자세 기울기에 쓴다
+    float     dodgeCooldown{ 0.0f };            // 연타 방지
 
     // 필살기 중 두 로봇의 상대 위치를 맞추기 위한 값 (잡은 쪽이 써 준다)
     glm::vec3 holdPos{ 0.0f };
@@ -199,8 +198,14 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
 // ---- 액션 트리거 함수 (main.cpp 에서 키 입력 시 호출) ----
 void StartRobotPunch(Robot& r);
 void StartRobotKick(Robot& r);
-void StartRobotDodge(Robot& r);
 void StartRobotHeavySlam(Robot& r); // J->L 연계 외에도 별도 키로 단독 발동 가능
+
+// 스웨이(회피). moveInput 방향으로 몸을 뺀다. 입력이 없으면 뒤로 뺀다.
+// 기본 상태에서, 그리고 공격 모션 후반부에서 캔슬로 나간다.
+void StartRobotDodge(Robot& r, const glm::vec2& moveInput);
+
+// 스웨이 무적 구간인가. 이 동안의 공격은 피해 없이 지나간다.
+bool IsRobotInvulnerable(const Robot& r);
 
 RobotParts ComputeRobotParts(const Robot& r);
 void       DrawRobot(const RobotParts& parts, const RobotPalette& palette);
@@ -228,6 +233,12 @@ bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out);
 // 맞는 쪽의 몸 판정용 구 (0 = 몸통, 1 = 머리). 돌려주는 개수는 2.
 int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2]);
 
+// 쓰러진 상대를 발로 찍는 추격타(L). 상대가 누워 있고 사거리 안일 때만 나간다.
+bool TryGroundKick(Robot& attacker, const Robot& victim);
+
+// 쓰러진 상대를 또 때렸을 때. 상태를 바꾸지 않고(일어서지 않게) 누운 시간만 늘린다.
+void HitRobotWhileDown(Robot& r, float extraLieSeconds);
+
 // 피격 처리 : 경직(Hit) 상태로 바꾸고 fromPos 반대 방향으로 넉백한다.
 void StartRobotHit(Robot& r, const glm::vec3& fromPos, float knockSpeed);
 
@@ -239,7 +250,6 @@ bool IsRobotDown(const Robot& r);       // 필살기 조건 1 판정에 쓴다
 void ApplyGrabbedFlinch(Robot& r);
 
 // 잡기 : 잡은 쪽은 Grab, 잡힌 쪽은 Grabbed 가 된다.
-// 잡은 채로 J / L 을 누르면 Attack 으로 갔다가 다시 Grab 으로 돌아온다.
 void StartRobotGrab(Robot& attacker, Robot& victim);
 void ReleaseRobotGrab(Robot& attacker, Robot& victim);
 bool IsRobotGrabbing(const Robot& r);   // 필살기 조건 2, 3 판정에 쓴다

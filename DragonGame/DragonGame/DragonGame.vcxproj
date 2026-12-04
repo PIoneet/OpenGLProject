@@ -134,6 +134,7 @@
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="Combat.cpp" />
     <ClCompile Include="Hud.cpp" />
+    <ClCompile Include="Impact.cpp" />
     <ClCompile Include="Input.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Mesh.cpp" />
@@ -149,6 +150,7 @@
     <ClInclude Include="Combat.h" />
     <ClInclude Include="Common.h" />
     <ClInclude Include="Hud.h" />
+    <ClInclude Include="Impact.h" />
     <ClInclude Include="Input.h" />
     <ClInclude Include="Mesh.h" />
     <ClInclude Include="Renderer.h" />

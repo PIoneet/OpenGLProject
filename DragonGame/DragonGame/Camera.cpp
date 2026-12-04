@@ -2,6 +2,7 @@
 #include "Robot.h"
 #include "Renderer.h"
 #include "Stage.h"
+#include "Impact.h"
 
 // ============================================================
 //  필살기 카메라 연출 (제안서의 차별점)
@@ -34,9 +35,10 @@ namespace
     // 그래서 정면은 조금만, 옆으로 크게 비껴서 3/4 각도로 잡는다.
     // 육면체 로봇은 몸통이 두꺼워서 얼굴에 너무 붙이면 몸통만 화면을 채운다.
     // 머리에서 약 2.1 떨어진 3/4 상단 각도가 얼굴과 자세가 함께 읽힌다.
-    const float faceFront = 0.90f;
-    const float faceSide = 1.70f;
-    const float faceLift = 0.80f;
+    const float faceFront = 1.00f;
+    const float faceSide = 2.10f;
+    const float faceLift = 0.70f;
+    const float faceAimDrop = 0.35f;   // 머리보다 살짝 아래를 본다 -> 무릎과 자세가 같이 들어온다
 
     const float firstPersonFov = 58.0f;   // 1인칭은 시야를 넓혀 속도감을 준다
     const float impactFov = 42.0f;        // 타격 순간엔 좁혀서 얼굴에 집중시킨다
@@ -96,14 +98,36 @@ namespace
         const glm::vec3 forward = RobotForward(victim);
         const glm::vec3 side{ -forward.z, 0.0f, forward.x };
 
+        // 쓰러진 상대를 밟을 때는 머리가 바닥 근처(y 0.3)에 있다.
+        // 그대로 옆에 서면 카메라가 낮아 바닥만 보이고,
+        // 머리보다 아래를 겨누면 아예 바닥 밑을 본다.
+        // 머리가 낮을수록 카메라를 올리고, 겨냥 하향은 줄인다.
+        const float lowness = glm::clamp((1.7f - victimHead.y) / 1.4f, 0.0f, 1.0f);
+
         outPos = victimHead
             + forward * faceFront
             + side * faceSide
-            + glm::vec3(0.0f, faceLift, 0.0f);
+            + glm::vec3(0.0f, faceLift + lowness * 1.5f, 0.0f);
 
-        outTarget = victimHead;
+        // 머리만 정확히 보면 무릎이 화면 밖으로 나간다. 조금 아래를 겨눈다.
+        // 단 누워 있을 때는 내려다보는 각이라 하향 겨냥이 필요 없다.
+        outTarget = victimHead - glm::vec3(0.0f, faceAimDrop * (1.0f - lowness), 0.0f);
 
         ClampCameraInsideRoom(outPos, 0.15f);
+    }
+
+    // 타격 순간 카메라를 작게 떤다.
+    // 서로 다른 주파수의 sin 을 쓰면 난수 없이도 불규칙해 보인다.
+    glm::vec3 ShakeOffset(float amount)
+    {
+        if (amount <= 0.0f) return glm::vec3(0.0f);
+
+        const float t = static_cast<float>(glfwGetTime());
+        const float a = amount * amount * 0.16f;   // 제곱해서 끝자락을 빨리 죽인다
+
+        return glm::vec3(std::sin(t * 57.0f),
+            std::sin(t * 73.0f + 1.3f),
+            std::sin(t * 91.0f + 2.7f)) * a;
     }
 }
 
@@ -142,6 +166,11 @@ void UpdateCamera(Camera& cam, const Robot& player, const RobotParts& playerPart
             cam.pos += (followPos - cam.pos) * SmoothFactor(cam.posLambda, dt);
             cam.target += (followTarget - cam.target) * SmoothFactor(cam.targetLambda, dt);
         }
+
+        // 흔들림은 보간된 결과 위에 얹는다. 목표값에 섞으면 보간이 흔들림을 먹어 버린다.
+        const glm::vec3 shake = ShakeOffset(CurrentShake());
+        cam.pos += shake;
+        cam.target += shake * 0.25f;
         return;
     }
 
@@ -191,6 +220,10 @@ void UpdateCamera(Camera& cam, const Robot& player, const RobotParts& playerPart
 
     cam.fovDeg = wantFov;
     (void)punchIn;
+
+    const glm::vec3 shake = ShakeOffset(CurrentShake());
+    cam.pos += shake;
+    cam.target += shake * 0.25f;
 
     ClampCameraInsideRoom(cam.pos, 0.15f);
 
