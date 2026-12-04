@@ -53,7 +53,9 @@ void PollInput(GLFWwindow* window, InputState& out)
     out.dodgePressed = JustPressed(
         Down(window, GLFW_KEY_LEFT_SHIFT) || Down(window, GLFW_KEY_C), gPrevDodge);
     out.specialPressed = JustPressed(Down(window, GLFW_KEY_K), gPrevSpecial);
-    out.resetPressed = JustPressed(Down(window, GLFW_KEY_I), gPrevReset);
+    // 리셋은 F5. 예전에는 I 였는데 글자 키라 싸우다가 눌리면
+    // 아무 경고 없이 판이 통째로 초기화됐다. F1 / F12 와 같은 자리로 옮겼다.
+    out.resetPressed = JustPressed(Down(window, GLFW_KEY_F5), gPrevReset);
 
     out.quitPressed = Down(window, GLFW_KEY_Q) || Down(window, GLFW_KEY_ESCAPE);
 

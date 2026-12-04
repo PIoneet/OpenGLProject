@@ -115,9 +115,10 @@ struct Robot
     float stateTimer{ 0.0f };
     float stateDuration{ 0.0f };
 
-    int   attackType{ 0 };          // 1: 펀치, 2: 킥
+    int   attackType{ 0 };          // 1: 펀치, 2: 킥, 3: 다운 추격타, 4: 피니쉬 블로우
     int   comboStep{ 0 };           // 펀치 1~3, 킥 1~2
     bool  comboQueued{ false };     // 다음 콤보 선입력 예약
+    bool  finishQueued{ false };    // 피니쉬 블로우 선입력 (펀치 3타 중에 L)
     float comboWindowTimer{ 0.0f }; // 콤보 유지 유예 시간
     bool  isAttackActive{ false };  // ★ 충돌 파트용: 실제 타격 판정 활성 구간
     bool  attackHitDealt{ false };  // ★ 충돌 파트용: 이번 타격 중복 판정 방지
@@ -238,11 +239,23 @@ struct HitSphere
     float     radius{ 0.0f };
 };
 
+// 한 방의 "무게". 예전에는 Combat 쪽에서 damage >= 12 로 짐작했는데,
+// 피니쉬 블로우가 생기면서 "피해는 크지만 안 쓰러뜨리는 타(어퍼컷)" 와
+// "쓰러뜨리는 타" 를 damage 만으로는 못 가른다. 표에 직접 적는다.
+enum class HitWeight
+{
+    Light,       // 잽 / 스트레이트 / 돌려차기 — 가벼운 경직
+    Heavy,       // 어퍼컷 — 묵직하지만 쓰러지지 않는다 (콤보가 이어져야 하므로)
+    Knockdown,   // 하이킥 — 쓰러뜨린다
+    Finisher,    // 피니쉬 블로우 — 쓰러뜨리고 연출도 가장 세다
+};
+
 struct AttackHit
 {
     HitSphere sphere;
     int       damage{ 0 };
     float     knockSpeed{ 0.0f };
+    HitWeight weight{ HitWeight::Light };
 };
 
 // 지금 타격 판정 구간(isAttackActive)이면 true 와 함께 때리는 부위의 구를 돌려준다.
@@ -251,6 +264,11 @@ bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out);
 
 // 맞는 쪽의 몸 판정용 구 (0 = 몸통, 1 = 머리). 돌려주는 개수는 2.
 int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2]);
+
+// 피니쉬 블로우(L). 약공격(J) 3타를 낸 직후에만 나가는 마무리 한 방이다.
+// 3타 모션 중이면 예약해 뒀다가 끝자락에 이어서 낸다 (용과 같이의 □□□△).
+// 나갔거나 예약했으면 true. false 면 호출한 쪽이 평소 킥을 내면 된다.
+bool TryFinishBlow(Robot& r);
 
 // 쓰러진 상대를 발로 찍는 추격타(L). 상대가 누워 있고 사거리 안일 때만 나간다.
 // 나갔으면 true. false 면 호출한 쪽이 평소 킥을 내면 된다.

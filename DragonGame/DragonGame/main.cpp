@@ -96,8 +96,13 @@ namespace
         {
             //  [추가] 펀치(J), 킥(L), 회피(Left Shift) 입력 연결
             if (input.punchPressed) StartRobotPunch(player);
-            // L : 상대가 쓰러져 있고 가까우면 다운 추격타, 아니면 평소 킥 콤보
-            if (input.kickPressed && !TryGroundKick(player, enemy))
+            // L : 셋 중 하나로 갈린다 (위에서부터 우선)
+            //   1. 상대가 쓰러져 있고 가까우면  -> 다운 추격타
+            //   2. 약공격(J) 3타 직후면          -> 피니쉬 블로우 (용과 같이식 마무리)
+            //   3. 그 외                          -> 평소 킥 콤보
+            if (input.kickPressed &&
+                !TryGroundKick(player, enemy) &&
+                !TryFinishBlow(player))
                 StartRobotKick(player);
             if (input.dodgePressed)
             {

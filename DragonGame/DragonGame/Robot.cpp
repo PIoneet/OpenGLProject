@@ -71,11 +71,12 @@ namespace
     // 모션을 바꾸면 이 표도 같이 고쳐야 판정이 맞는다.
     struct AttackDef
     {
-        bool  useFoot;      // false = 주먹, true = 발
-        bool  left;         // 왼쪽 부위인가
-        float radius;
-        int   damage;
-        float knockSpeed;
+        bool      useFoot;      // false = 주먹, true = 발
+        bool      left;         // 왼쪽 부위인가
+        float     radius;
+        int       damage;
+        float     knockSpeed;
+        HitWeight weight;       // 경직 / 다운 / 마무리 — Combat 이 이것만 보면 된다
     };
 
     AttackDef LookupAttack(int type, int step)
@@ -86,21 +87,30 @@ namespace
             // 나가서 다음 타가 빗나간다 (돌려차기 4.0 이 그래서 하이킥을 빗나가게 했다).
             // 공격 중에는 이동 입력이 막혀 있어서, 중간 타가 밀어내면 따라붙을 방법이
             // StepForward 밖에 없다. 그래서 중간 타의 넉백은 사실상 0 으로 둔다.
-            if (step == 1) return { false, true,  0.22f,  4, 0.0f };   // 1타 왼손 잽
-            if (step == 2) return { false, false, 0.24f,  7, 0.4f };   // 2타 오른손 스트레이트
-            return             { false, false, 0.26f, 12, 4.5f };      // 3타 어퍼컷 (마무리)
+            if (step == 1) return { false, true,  0.22f,  4, 0.0f, HitWeight::Light };
+            if (step == 2) return { false, false, 0.24f,  7, 0.4f, HitWeight::Light };
+
+            // 3타 어퍼컷은 더 이상 쓰러뜨리지 않는다(Heavy).
+            // 피니쉬 블로우가 뒤에 붙으면서 어퍼컷이 "마지막 타" 가 아니라
+            // "중간 타" 가 됐기 때문이다. 쓰러뜨리면 L 이 다운 추격타로 가 버려
+            // 마무리가 영영 안 나가고, 넉백도 4.5 면 상대를 사거리 밖으로 밀어낸다.
+            return { false, false, 0.26f, 12, 1.5f, HitWeight::Heavy };
         }
                                                         // 킥 2단
         if (type == 2)
         {
-            if (step == 1) return { true,  false, 0.28f, 10, 0.6f };   // 1타 오른발 돌려차기
-            return             { true,  false, 0.30f, 16, 6.0f };      // 2타 360도 하이킥 (마무리)
+            if (step == 1) return { true, false, 0.28f, 10, 0.6f, HitWeight::Light };
+            return         { true, false, 0.30f, 16, 6.0f, HitWeight::Knockdown };
         }
+
+        // 피니쉬 블로우 : 약 3타 뒤에만 나가는 마무리 앞차기
+        if (type == 4)
+            return { true, false, 0.40f, 20, 7.0f, HitWeight::Finisher };
 
         // 다운 추격타 : 누운 상대를 낮게 찬다. 넉백은 없다(이미 바닥이다).
         // 반지름이 크다 — 발끝만이 아니라 정강이까지가 닿는 부위이고,
         // 발이 빠르게 지나가서 0.32 로는 한 프레임도 안 겹치고 스쳐 지나갔다.
-        return { true, false, 0.45f, 9, 0.0f };
+        return { true, false, 0.45f, 9, 0.0f, HitWeight::Light };
     }
 
     // 맞는 순간 움츠렸다가 풀리는 자세
@@ -149,6 +159,10 @@ namespace
     const float groundKickStandoff = 1.00f;   // 차기 좋은 거리 (여기까지 다가간다)
     const float groundKickSec = 0.68f;
     const float groundKickWindup = 0.30f;     // 백스윙이 차지하는 비율
+
+    // 피니쉬 블로우 : 약공격(J) 3타 뒤에만 나가는 마무리 앞차기.
+    // 기술 하나가 길다 — 크게 당겼다가(차징) 밀어 차고 잠깐 버틴다.
+    const float finishBlowSec = 0.82f;
 
     void UpdateDownPose(Robot& r, float phase)   // phase : 0 넘어짐 ~ 1 완전히 누움
     {
@@ -480,6 +494,7 @@ namespace
         r.attackType = type;
         r.comboStep = step;
         r.comboQueued = false;
+        r.finishQueued = false;
         r.isAttackActive = false;
         r.attackHitDealt = false;
 
@@ -494,9 +509,13 @@ namespace
             if (step == 1)      ChangeState(r, RobotActionState::Attack, 0.52f); // 1타: 오른발 돌려차기
             else                ChangeState(r, RobotActionState::Attack, 0.62f); // 2타: 360도 회전 하이킥
         }
-        else
+        else if (type == 3)
         {
             ChangeState(r, RobotActionState::Attack, groundKickSec);             // 다운 추격타
+        }
+        else
+        {
+            ChangeState(r, RobotActionState::Attack, finishBlowSec);             // 피니쉬 블로우
         }
     }
 
@@ -913,9 +932,9 @@ namespace
                 }
             }
         }
-        else
+        else if (r.attackType == 3)
         {
-            // [다운 추격타] 누워 있는 상대를 오른발로 내리찍는다.
+            // [다운 추격타] 누워 있는 상대를 오른발로 낮게 찬다.
             // 필살기(밟기)와 달리 조건부로 나가는 평범한 공격이라 짧고 약하다.
             // 위로 들었다 내리찍는 "밟기" 가 아니라,
             // 다리를 뒤로 당겼다가 앞으로 휘두르는 "낮은 발차기" 다.
@@ -1010,6 +1029,109 @@ namespace
                 r.lKneeX = Lerp(22.0f, 20.0f, s);
                 r.lShoulderX = Lerp(-30.0f, -60.0f, s);
                 r.rShoulderX = Lerp(-62.0f, -45.0f, s);
+                r.rFootScale = Lerp(r.rFootScale, 1.0f, s);
+            }
+        }
+        else
+        {
+            // [피니쉬 블로우] 약공격(J) 3타 뒤에만 나가는 마무리 앞차기.
+            //
+            // 용과 같이의 피니쉬 블로우처럼 "한 박자 크게 당겼다가 꽂는" 모양이다.
+            // 무릎을 가슴까지 올렸다가(차징) 종아리를 쭉 펴서 밀어 찬다.
+            // 돌려차기/하이킥과 달리 옆으로 돌지 않는다 — 정면으로 밀어내는 기술이라
+            // 몸을 비틀지 않아야 발이 상대 몸통 한가운데로 간다.
+            if (t < 0.30f)
+            {
+                // 차징 : 몸을 젖히며 무릎을 가슴까지 올린다. 동시에 성큼 다가간다.
+                const float s = EaseOut(t / 0.30f);
+                r.isAttackActive = false;
+
+                // 약 3타까지 오면 상대가 조금 물러나 있다. 걸어 들어가며 쌓는다.
+                StepForward(r, 2.6f, dt);
+
+                r.bodyBobY = Lerp(0.0f, 0.08f, s);
+                r.torsoPitchX = Lerp(0.0f, -18.0f, s);
+                r.torsoTwistY = Lerp(-20.0f, -10.0f, s);
+                r.headYaw = -r.torsoTwistY;
+                r.headPitch = Lerp(0.0f, -6.0f, s);
+                r.rHipX = Lerp(12.0f, -100.0f, s);    // 무릎을 가슴까지
+                r.rKneeX = Lerp(20.0f, 100.0f, s);    // 종아리를 접는다
+                r.rAnkleX = Lerp(-8.0f, -28.0f, s);
+                r.lHipX = Lerp(-15.0f, -2.0f, s);     // 축발
+                r.lKneeX = Lerp(20.0f, 14.0f, s);
+                r.lShoulderX = Lerp(-60.0f, -86.0f, s);   // 왼팔은 가드
+                r.lElbowX = Lerp(-85.0f, -104.0f, s);
+                r.rShoulderX = Lerp(-45.0f, -18.0f, s);   // 오른팔은 뒤로 젖힌다
+                r.rElbowX = Lerp(-75.0f, -112.0f, s);
+            }
+            else if (t < 0.52f)
+            {
+                // 밀어 찬다 : 허벅지는 높이 둔 채 종아리만 쭉 편다
+                const float s = EaseOutQuart((t - 0.30f) / 0.22f);
+                r.isAttackActive = true;
+
+                StepForward(r, 2.0f * (1.0f - s), dt);
+
+                r.bodyBobY = Lerp(0.08f, -0.02f, s);
+                r.torsoPitchX = Lerp(-18.0f, 8.0f, s);
+                r.torsoTwistY = Lerp(-10.0f, 4.0f, s);
+                r.headYaw = -r.torsoTwistY;
+                r.headPitch = Lerp(-6.0f, 10.0f, s);
+                r.rHipX = Lerp(-100.0f, -95.0f, s);   // 허벅지는 가슴 높이를 유지
+                r.rKneeX = Lerp(100.0f, 2.0f, s);     // 이게 "미는" 힘이다
+                r.rAnkleX = Lerp(-28.0f, 10.0f, s);
+                r.lHipX = Lerp(-2.0f, 16.0f, s);
+                r.lKneeX = Lerp(14.0f, 24.0f, s);
+                r.lShoulderX = Lerp(-86.0f, -40.0f, s);
+                r.lElbowX = Lerp(-104.0f, -70.0f, s);
+                r.rShoulderX = Lerp(-18.0f, -74.0f, s);
+                r.rElbowX = Lerp(-112.0f, -38.0f, s);
+                r.rFootScale = 1.0f + 2.2f * (s - s * s);
+            }
+            else if (t < 0.64f)
+            {
+                // 임팩트 유지 : 뻗은 다리를 한 번 더 밀어 넣는다.
+                // (다운 추격타에서 배운 것 - 최대로 뻗는 "한 점" 에서만 겹치면
+                //  프레임이 낮은 날 그냥 지나쳐 버린다)
+                const float s = EaseOut((t - 0.52f) / 0.12f);
+                r.isAttackActive = true;
+
+                r.bodyBobY = -0.02f;
+                r.torsoPitchX = Lerp(8.0f, 14.0f, s);
+                r.torsoTwistY = 4.0f;
+                r.headYaw = -4.0f;
+                r.headPitch = 10.0f;
+                r.rHipX = Lerp(-95.0f, -102.0f, s);
+                r.rKneeX = Lerp(2.0f, 0.0f, s);
+                r.rAnkleX = 10.0f;
+                r.lHipX = Lerp(16.0f, 20.0f, s);
+                r.lKneeX = 24.0f;
+                r.lShoulderX = -40.0f;
+                r.lElbowX = -70.0f;
+                r.rShoulderX = -74.0f;
+                r.rElbowX = -38.0f;
+                r.rFootScale = Lerp(1.55f, 1.20f, s);
+            }
+            else
+            {
+                // 다리를 내리고 자세를 되돌린다
+                const float s = EaseIn((t - 0.64f) / 0.36f);
+                r.isAttackActive = false;
+
+                r.bodyBobY = Lerp(-0.02f, 0.0f, s);
+                r.torsoPitchX = Lerp(14.0f, 0.0f, s);
+                r.torsoTwistY = Lerp(4.0f, -20.0f, s);
+                r.headYaw = -r.torsoTwistY;
+                r.headPitch = Lerp(10.0f, 0.0f, s);
+                r.rHipX = Lerp(-102.0f, 12.0f, s);
+                r.rKneeX = Lerp(0.0f, 20.0f, s);
+                r.rAnkleX = Lerp(10.0f, -8.0f, s);
+                r.lHipX = Lerp(20.0f, -15.0f, s);
+                r.lKneeX = Lerp(24.0f, 20.0f, s);
+                r.lShoulderX = Lerp(-40.0f, -60.0f, s);
+                r.lElbowX = Lerp(-70.0f, -85.0f, s);
+                r.rShoulderX = Lerp(-74.0f, -45.0f, s);
+                r.rElbowX = Lerp(-38.0f, -75.0f, s);
                 r.rFootScale = Lerp(r.rFootScale, 1.0f, s);
             }
         }
@@ -1118,6 +1240,43 @@ void StartRobotKick(Robot& r)
     }
 }
 
+bool TryFinishBlow(Robot& r)
+{
+    if (!r.onGround) return false;
+
+    // 약공격(J) 3타를 낸 직후에만 열린다. 용과 같이의 약-약-약-강 과 같은 규칙이다.
+    //
+    // "3타를 예약만 해 둔 상태"(2타를 치는 중에 J 를 이미 눌러 둔 상태)도 받아 준다.
+    // 빠르게 J J J L 을 두드리면 L 이 2타 구간에 도착하는데, 그때 거절하면
+    // 입력이 통째로 사라져 "연계가 가끔 안 먹는" 느낌이 된다.
+    const bool onThirdHit =
+        (r.comboStep == 3) ||
+        (r.comboStep == 2 && r.comboQueued && r.state == RobotActionState::Attack);
+
+    if (r.attackType != 1 || !onThirdHit) return false;
+
+    // 잡은 채로는 안 나간다. 붙든 상대에게 앞차기를 날리면 놓은 것처럼 보이고,
+    // 잡기 콤보는 이미 2타<->3타 전용 흐름을 따로 갖고 있다.
+    if (r.attackFromGrab || IsRobotGrabbing(r)) return false;
+
+    // (a) 3타 모션 중이면 예약해 두고 끝자락에 이어서 낸다
+    if (r.state == RobotActionState::Attack && r.stateDuration > 0.0f)
+    {
+        if (r.stateTimer / r.stateDuration < 0.25f) return false;
+        r.finishQueued = true;
+        return true;
+    }
+
+    // (b) 3타가 막 끝났고 콤보 창(0.45초)이 살아 있으면 바로 낸다
+    if (r.state == RobotActionState::IdleMove && r.comboWindowTimer > 0.0f)
+    {
+        BeginAttackStep(r, 4, 1);
+        return true;
+    }
+
+    return false;
+}
+
 bool TryGroundKick(Robot& attacker, const Robot& victim)
 {
     if (!attacker.onGround) return false;
@@ -1181,6 +1340,7 @@ void StartRobotDodge(Robot& r, const glm::vec2& moveInput)
     r.isAttackActive = false;
     r.attackFromGrab = false;
     r.comboQueued = false;
+    r.finishQueued = false;
     r.comboStep = 0;
     r.comboWindowTimer = 0.0f;
 
@@ -1322,9 +1482,21 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
             }
         }
 
-        if (r.comboQueued && (r.stateTimer / r.stateDuration >= 0.82f))
+        // 피니쉬 블로우 예약이 콤보 선입력보다 먼저다.
+        // 약 3타 모션 끝자락에서 바로 이어져야 "연계" 로 읽힌다.
+        // 피니쉬 블로우는 "3타 모션 중" 에만 터진다. 2타를 치는 중에 예약해 뒀다면
+        // 아래 콤보 분기가 먼저 3타로 넘겨 주고, 그 3타 끝자락에서 여기로 들어온다.
+        if (r.finishQueued && r.comboStep >= 3 &&
+            (r.stateTimer / r.stateDuration >= 0.76f))
         {
+            BeginAttackStep(r, 4, 1);
+        }
+        else if (r.comboQueued && (r.stateTimer / r.stateDuration >= 0.82f))
+        {
+            // BeginAttackStep 이 선입력을 전부 지우므로 피니쉬 예약만 되살린다
+            const bool keepFinish = r.finishQueued;
             BeginAttackStep(r, r.attackType, r.comboStep + 1);
+            r.finishQueued = keepFinish;
         }
         else if (r.stateTimer >= r.stateDuration)
         {
@@ -1669,6 +1841,7 @@ void StartRobotDown(Robot& r, const glm::vec3& fromPos, float knockSpeed)
 
     r.isAttackActive = false;
     r.comboQueued = false;
+    r.finishQueued = false;
     r.comboStep = 0;
     r.comboWindowTimer = 0.0f;
 
@@ -1763,6 +1936,7 @@ void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind)
     attacker.isAttackActive = false;
     attacker.comboStep = 0;
     attacker.comboQueued = false;
+    attacker.finishQueued = false;
     attacker.comboWindowTimer = 0.0f;
     attacker.dodgeSucceeded = false;
     attacker.dodgeCreditTimer = 0.0f;
@@ -1798,6 +1972,7 @@ bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out)
     out.sphere.radius = d.radius;
     out.damage = d.damage;
     out.knockSpeed = d.knockSpeed;
+    out.weight = d.weight;
     return true;
 }
 
@@ -1825,6 +2000,7 @@ void StartRobotHit(Robot& r, const glm::vec3& fromPos, float knockSpeed)
     // 공격/회피 중이었다면 취소된다
     r.isAttackActive = false;
     r.comboQueued = false;
+    r.finishQueued = false;
     r.comboStep = 0;
     r.comboWindowTimer = 0.0f;
 

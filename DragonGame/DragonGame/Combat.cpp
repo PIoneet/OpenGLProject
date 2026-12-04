@@ -12,7 +12,7 @@ namespace
 
     bool heavyEnough(const AttackHit& a)
     {
-        return a.damage >= 12;
+        return a.weight != HitWeight::Light;
     }
 
     bool SpheresOverlap(const HitSphere& a, const HitSphere& b)
@@ -111,15 +111,28 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
             return true;
         }
 
-        // 묵직한 공격(어퍼컷 / 킥)은 경직이 아니라 쓰러뜨린다.
-        // 쓰러진 상대에게는 필살기 조건 1(밟기)이 성립한다.
-        const bool heavy = (attack.damage >= 12);
-
-        if (heavy || !victim.IsAlive())
+        // 한 방의 무게(HitWeight)가 반응을 정한다.
+        // 쓰러뜨리는 타는 필살기 조건 1(밟기)을 열어 준다.
+        //
+        // ⚠️ 어퍼컷은 Heavy 라 쓰러뜨리지 않는다. 쓰러뜨리면 이어지는 L 이
+        //    다운 추격타로 빠져 피니쉬 블로우가 영영 안 나간다.
+        if (attack.weight == HitWeight::Finisher)
+        {
+            StartRobotDown(victim, attacker.pos, attack.knockSpeed * 1.4f);
+            PlayGameSound(SoundId::Slam);
+            RequestImpact(0.12f, 0.85f);     // 필살기(0.14 / 1.0) 바로 아래
+        }
+        else if (attack.weight == HitWeight::Knockdown || !victim.IsAlive())
         {
             StartRobotDown(victim, attacker.pos, attack.knockSpeed * 1.4f);
             PlayGameSound(SoundId::HitHeavy);
             RequestImpact(0.085f, 0.55f);
+        }
+        else if (attack.weight == HitWeight::Heavy)
+        {
+            StartRobotHit(victim, attacker.pos, attack.knockSpeed);
+            PlayGameSound(SoundId::HitHeavy);
+            RequestImpact(0.07f, 0.45f);
         }
         else
         {
