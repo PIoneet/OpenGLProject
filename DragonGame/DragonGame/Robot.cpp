@@ -5,6 +5,10 @@
 namespace
 {
     const float moveSpeed = 4.0f;
+
+    // 상대를 붙든 채 걸을 때의 속도 배율. 사람 하나를 끌고 가는 만큼 느리다.
+    // 0 으로 두면(= 못 움직이면) 조건 3(벽꽂기)을 띄울 방법이 아예 없다.
+    const float grabMoveScale = 0.75f;
     const float turnSpeedDeg = 160.0f;
     const float gravity = -22.0f;
     const float jumpSpeed = 7.5f;
@@ -94,7 +98,9 @@ namespace
             // 피니쉬 블로우가 뒤에 붙으면서 어퍼컷이 "마지막 타" 가 아니라
             // "중간 타" 가 됐기 때문이다. 쓰러뜨리면 L 이 다운 추격타로 가 버려
             // 마무리가 영영 안 나가고, 넉백도 4.5 면 상대를 사거리 밖으로 밀어낸다.
-            return { false, false, 0.26f, 12, 1.5f, HitWeight::Heavy };
+            // 반지름 0.26 은 주먹만 덮는다. 닿는 부위는 주먹+전완이고,
+            // 겹치는 시간이 한 프레임도 안 되던 문제가 있어 0.32 로 키웠다.
+            return { false, false, 0.32f, 12, 1.5f, HitWeight::Heavy };
         }
                                                         // 킥 2단
         if (type == 2)
@@ -106,6 +112,11 @@ namespace
         // 피니쉬 블로우 : 약 3타 뒤에만 나가는 마무리 앞차기
         if (type == 4)
             return { true, false, 0.40f, 20, 7.0f, HitWeight::Finisher };
+
+        // 큰 휘두르기 (적 전용) : 예고가 큰 만큼 피해도 크다.
+        // 쓰러뜨리지는 않는다(Heavy) - 연습 상대라 바로 다시 서 있어야 한다.
+        if (type == 5)
+            return { false, false, 0.34f, 14, 3.0f, HitWeight::Heavy };
 
         // 다운 추격타 : 누운 상대를 낮게 찬다. 넉백은 없다(이미 바닥이다).
         // 반지름이 크다 — 발끝만이 아니라 정강이까지가 닿는 부위이고,
@@ -163,6 +174,9 @@ namespace
     // 피니쉬 블로우 : 약공격(J) 3타 뒤에만 나가는 마무리 앞차기.
     // 기술 하나가 길다 — 크게 당겼다가(차징) 밀어 차고 잠깐 버틴다.
     const float finishBlowSec = 0.82f;
+
+    // 적의 큰 휘두르기. 0.48 까지가 예고(당기기)라 0.5초쯤 읽을 시간이 있다.
+    const float heavySwingSec = 1.05f;
 
     void UpdateDownPose(Robot& r, float phase)   // phase : 0 넘어짐 ~ 1 완전히 누움
     {
@@ -513,9 +527,13 @@ namespace
         {
             ChangeState(r, RobotActionState::Attack, groundKickSec);             // 다운 추격타
         }
-        else
+        else if (type == 4)
         {
             ChangeState(r, RobotActionState::Attack, finishBlowSec);             // 피니쉬 블로우
+        }
+        else
+        {
+            ChangeState(r, RobotActionState::Attack, heavySwingSec);             // 큰 휘두르기
         }
     }
 
@@ -739,6 +757,11 @@ namespace
                 {
                     const float s = EaseIn(t / 0.30f);
                     r.isAttackActive = false;
+                    // 웅크리면서 상대 쪽으로 파고든다.
+                    // 앞의 두 타(잽·스트레이트)는 1.4 거리에서도 닿지만
+                    // 어퍼컷은 주먹이 위로만 솟아서 1.0 밖이면 못 닿았다.
+                    // 뻗을 때 보태는 것만으로는 모자라서 웅크릴 때부터 좁힌다.
+                    StepForward(r, 3.0f, dt);
                     r.bodyBobY = Lerp(0.0f, -0.22f, s);
                     r.torsoPitchX = Lerp(0.0f, 28.0f, s);
                     r.torsoTwistY = Lerp(-20.0f, -55.0f, s);
@@ -753,16 +776,25 @@ namespace
                 }
                 else if (t < 0.62f)
                 {
-                    const float s = EaseOutBack((t - 0.30f) / 0.32f);
+                    // 0.30~0.50 뻗기, 0.50~0.62 임팩트 유지.
+                    // 예전에는 0.32 에 걸쳐 천천히 뻗어서 주먹이 가장 멀리 나가는
+                    // 순간이 사실상 한 점뿐이었다. 겹침 여유가 8mm 까지 나와
+                    // 프레임이 조금만 어긋나도 그냥 지나쳤다.
+                    const float raw = glm::clamp((t - 0.30f) / 0.20f, 0.0f, 1.0f);
+                    const float s = EaseOutBack(raw);
                     const float sClamp = glm::clamp(s, 0.0f, 1.0f);
+                    const float hold = glm::clamp((t - 0.50f) / 0.12f, 0.0f, 1.0f);
                     r.isAttackActive = true;
-                    StepForward(r, 3.8f * (1.0f - sClamp), dt);
+                    // 뻗는 동안 + 유지하는 동안 계속 밀어 넣는다
+                    StepForward(r, 3.8f * (1.0f - sClamp) + 1.6f * hold, dt);
                     r.bodyBobY = Lerp(-0.22f, 0.14f, s);
                     // 정점에서 골반+상체가 합쳐 +63도나 돌아가 있었다.
                     // 팔이 뻗는 "앞" 방향이 그만큼 옆으로 틀어져 주먹이 상대를 비껴갔다.
                     // 몸이 상대를 거의 정면으로 마주본 상태에서 주먹이 도착하게 줄인다.
                     r.pelvisTwistY = Lerp(-10.0f, 10.0f, sClamp);
-                    r.torsoPitchX = Lerp(28.0f, -20.0f, s);
+                    // 뒤로 20도 젖히면 어깨가 z 로 0.2 가까이 물러난다.
+                    // 솟구치는 맛은 bodyBobY 가 내고, 상체는 덜 젖혀 사거리를 번다.
+                    r.torsoPitchX = Lerp(28.0f, -7.0f, s);
                     r.torsoTwistY = Lerp(-55.0f, 5.0f, sClamp);
                     r.torsoRollZ = Lerp(18.0f, -15.0f, sClamp);
                     r.headYaw = -(r.pelvisTwistY + r.torsoTwistY);
@@ -777,7 +809,8 @@ namespace
                     //    어깨를 덜 치켜올리고(-105) 팔꿈치를 펴서(-25) 앞위로 뻗게 한다
                     r.rShoulderX = Lerp(35.0f, -95.0f, s);
                     r.rShoulderZ = Lerp(-24.0f, 20.0f, sClamp);
-                    r.rElbowX = Lerp(-75.0f, -15.0f, sClamp);
+                    // 팔꿈치가 15도만 남아도 전완이 그만큼 위로 꺾여 전진 성분을 깎는다
+                    r.rElbowX = Lerp(-75.0f, -2.0f, sClamp);
                     r.rFistScale = Lerp(1.0f, 1.60f, std::sin(sClamp * 3.14159f));
                     r.lShoulderX = Lerp(-35.0f, 25.0f, sClamp);
                     r.rHipX = Lerp(-42.0f, 15.0f, sClamp);  r.rKneeX = Lerp(78.0f, 5.0f, sClamp);
@@ -1032,7 +1065,7 @@ namespace
                 r.rFootScale = Lerp(r.rFootScale, 1.0f, s);
             }
         }
-        else
+        else if (r.attackType == 4)
         {
             // [피니쉬 블로우] 약공격(J) 3타 뒤에만 나가는 마무리 앞차기.
             //
@@ -1135,6 +1168,96 @@ namespace
                 r.rFootScale = Lerp(r.rFootScale, 1.0f, s);
             }
         }
+        else
+        {
+            // [큰 휘두르기] 적 전용 - "예고 동작" 이 큰 공격.
+            //
+            // 적은 행동 트리가 없는 "회피를 시험할 상대" 다(제안서). 그런데
+            // 예전처럼 잽(0.30초, 때리는 구간이 0.1초)만 내면 스웨이 타이밍을
+            // 맞출 방법이 없어서 조건 4(팔 꺾기)를 확인하기가 거의 불가능했다.
+            // 그래서 0.5초 동안 크게 당겼다가 휘두르는 기술 하나를 따로 뒀다.
+            if (t < 0.48f)
+            {
+                // 당기기 - 오른팔을 몸 바깥으로 크게 젖히고 상체를 반대로 꼰다.
+                // 길고(약 0.5초) 실루엣이 커서 "지금 온다" 를 읽을 수 있다.
+                const float s = EaseOut(t / 0.48f);
+                r.isAttackActive = false;
+                r.bodyBobY = Lerp(0.0f, -0.10f, s);
+                r.pelvisTwistY = Lerp(0.0f, -22.0f, s);
+                r.torsoTwistY = Lerp(-20.0f, -72.0f, s);
+                r.torsoPitchX = Lerp(0.0f, -10.0f, s);      // 살짝 젖힌다
+                r.headYaw = -(r.pelvisTwistY + r.torsoTwistY);
+                r.rShoulderX = Lerp(-45.0f, 58.0f, s);      // 팔을 뒤로
+                r.rShoulderZ = Lerp(-15.0f, -58.0f, s);     // 몸 바깥으로 크게
+                r.rElbowX = Lerp(-100.0f, -18.0f, s);       // 거의 편 채로 당긴다
+                r.lShoulderX = Lerp(-60.0f, -96.0f, s);     // 왼팔은 가드
+                r.lElbowX = Lerp(-85.0f, -104.0f, s);
+                r.rHipX = Lerp(12.0f, 26.0f, s);   r.rKneeX = Lerp(20.0f, 42.0f, s);
+                r.lHipX = Lerp(-15.0f, -26.0f, s); r.lKneeX = Lerp(20.0f, 42.0f, s);
+            }
+            else if (t < 0.64f)
+            {
+                // 휘두르기 - 바깥에서 안으로 쓸어 들어온다
+                const float s = EaseOutQuart((t - 0.48f) / 0.16f);
+                r.isAttackActive = true;
+                StepForward(r, 2.4f * (1.0f - s), dt);
+                r.bodyBobY = Lerp(-0.10f, -0.06f, s);
+                r.pelvisTwistY = Lerp(-22.0f, 26.0f, s);
+                r.torsoTwistY = Lerp(-72.0f, 46.0f, s);
+                r.torsoPitchX = Lerp(-10.0f, 18.0f, s);
+                r.torsoRollZ = Lerp(0.0f, -12.0f, s);
+                r.headYaw = -(r.pelvisTwistY + r.torsoTwistY);
+                r.rShoulderX = Lerp(58.0f, -100.0f, s);
+                r.rShoulderZ = Lerp(-58.0f, 8.0f, s);
+                r.rElbowX = Lerp(-18.0f, -4.0f, s);
+                r.rFistScale = Lerp(1.0f, 1.70f, std::sin(s * 3.14159f));
+                r.lShoulderX = Lerp(-96.0f, -20.0f, s);
+                r.rHipX = Lerp(26.0f, -14.0f, s);  r.rKneeX = Lerp(42.0f, 16.0f, s);
+                r.lHipX = Lerp(-26.0f, 10.0f, s);  r.lKneeX = Lerp(42.0f, 16.0f, s);
+            }
+            else if (t < 0.76f)
+            {
+                // 팔로스루 - 뻗은 팔을 유지해 닿는 시간을 넓게 둔다.
+                // 스웨이 무적이 0.21초라 때리는 구간이 그만큼은 돼야
+                // "피했다" 가 눈에 보이고 조건 4 도 안정적으로 열린다.
+                const float s = (t - 0.64f) / 0.12f;
+                r.isAttackActive = true;
+                StepForward(r, 1.0f, dt);
+                r.bodyBobY = -0.06f;
+                r.pelvisTwistY = 26.0f;
+                r.torsoTwistY = Lerp(46.0f, 52.0f, s);
+                r.torsoPitchX = 18.0f;
+                r.torsoRollZ = -12.0f;
+                r.headYaw = -(r.pelvisTwistY + r.torsoTwistY);
+                r.rShoulderX = Lerp(-100.0f, -106.0f, s);
+                r.rShoulderZ = Lerp(8.0f, 14.0f, s);
+                r.rElbowX = -4.0f;
+                r.rFistScale = Lerp(1.70f, 1.35f, s);
+                r.lShoulderX = -20.0f;
+                r.rHipX = -14.0f; r.rKneeX = 16.0f;
+                r.lHipX = 10.0f;  r.lKneeX = 16.0f;
+            }
+            else
+            {
+                // 회수 - 크게 휘두른 만큼 크게 빈다 (헛치면 반격당한다)
+                const float s = EaseIn((t - 0.76f) / 0.24f);
+                r.isAttackActive = false;
+                r.bodyBobY = Lerp(-0.06f, 0.0f, s);
+                r.pelvisTwistY = Lerp(26.0f, 0.0f, s);
+                r.torsoTwistY = Lerp(52.0f, -20.0f, s);
+                r.torsoPitchX = Lerp(18.0f, 0.0f, s);
+                r.torsoRollZ = Lerp(-12.0f, 0.0f, s);
+                r.headYaw = -(r.pelvisTwistY + r.torsoTwistY);
+                r.rShoulderX = Lerp(-106.0f, -45.0f, s);
+                r.rShoulderZ = Lerp(14.0f, -15.0f, s);
+                r.rElbowX = Lerp(-4.0f, -100.0f, s);
+                r.rFistScale = Lerp(1.35f, 1.0f, s);
+                r.lShoulderX = Lerp(-20.0f, -60.0f, s);
+                r.lElbowX = Lerp(-104.0f, -85.0f, s);
+                r.rHipX = Lerp(-14.0f, 12.0f, s); r.rKneeX = Lerp(16.0f, 20.0f, s);
+                r.lHipX = Lerp(10.0f, -15.0f, s); r.lKneeX = Lerp(16.0f, 20.0f, s);
+            }
+        }
     }
 }
 
@@ -1213,6 +1336,14 @@ void StartRobotPunch(Robot& r)
         if (r.stateTimer / r.stateDuration >= 0.40f)
             r.comboQueued = true;
     }
+}
+
+void StartRobotHeavySwing(Robot& r)
+{
+    if (!r.onGround) return;
+    if (r.state != RobotActionState::IdleMove) return;
+
+    BeginAttackStep(r, 5, 1);
 }
 
 void StartRobotKick(Robot& r)
@@ -1570,15 +1701,46 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
     }
 
     case RobotActionState::Grab:
+    {
+        // 붙든 채로 걸어갈 수 있다.
+        //
+        // 제안서의 조건 3 은 "상대를 벽으로 밀어붙여" 마무리하는 기술인데,
+        // 잡은 동안 제자리에 묶여 있으면 상대를 벽까지 데려갈 방법이 없다.
+        // 넉백으로 밀려나기를 기다리는 수밖에 없어서 조건 3 을 띄우는 것이
+        // 사실상 불가능했다. 이제 붙든 채 걸어서 벽으로 몰 수 있다.
+        // (상대는 Special.cpp 의 HoldVictimInFront 가 매 프레임 정면에 붙여 둔다)
+        r.yawDeg -= turnInput * (turnSpeedDeg * 0.7f) * dt;
+
+        const glm::vec3 forward = RobotForward(r);
+        const glm::vec3 right{ -std::cos(glm::radians(r.yawDeg)), 0.0f,
+                                std::sin(glm::radians(r.yawDeg)) };
+
+        r.pos += (forward * moveInput.y + right * moveInput.x)
+               * (moveSpeed * grabMoveScale) * dt;
+        ClampInsideRoom(r.pos, RobotSpec::bodyRadius);
+
+        const float target = glm::length(moveInput);
+        r.walkAmount += (target - r.walkAmount) * SmoothFactor(10.0f, dt);
+        r.walkPhase += dt * swingSpeed * r.walkAmount
+                     * ((moveInput.y < -0.1f) ? -1.0f : 1.0f);
+
         UpdateGrabPose(r, r.stateTimer);
+
+        // 자세를 덮어쓴 뒤에 걸음을 얹는다. 안 그러면 붙든 채 미끄러져 간다.
+        const float swing = std::sin(r.walkPhase) * 16.0f * r.walkAmount;
+        r.lHipX += swing;
+        r.rHipX -= swing;
+
         // 오래 붙잡고 있을 수는 없다. 남은 시간은 때리는 동안에도 계속 줄어든다.
         if (r.grabHoldRemain <= 0.0f)
         {
             r.attackFromGrab = false;
+            r.walkAmount = 0.0f;
             ResetCombatModifiers(r);
             ChangeState(r, RobotActionState::IdleMove);
         }
         break;
+    }
 
     case RobotActionState::Grabbed:
         UpdateGrabbedPose(r, r.stateTimer);
@@ -1593,6 +1755,18 @@ void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
     {
         const float t = (r.stateDuration > 0.0f)
             ? glm::clamp(r.stateTimer / r.stateDuration, 0.0f, 1.0f) : 1.0f;
+
+        // 서 있던 자리에서 상대에게 달려드는 구간.
+        // 다 붙으면 specialApproachSec 를 0 으로 꺼서 Special.cpp 가
+        // 그때부터 상대를 정면에 붙들게 한다.
+        if (r.specialApproachSec > 0.0f)
+        {
+            const float a = glm::clamp(r.stateTimer / r.specialApproachSec, 0.0f, 1.0f);
+            const glm::vec3 p = glm::mix(r.specialFromPos, r.specialToPos, EaseOut(a));
+            r.pos.x = p.x;
+            r.pos.z = p.z;
+            if (a >= 1.0f) r.specialApproachSec = 0.0f;
+        }
 
         UpdateUltimatePose(r, t);
 
@@ -1865,7 +2039,9 @@ void StartRobotGrab(Robot& attacker, Robot& victim)
 
     attacker.isAttackActive = false;
     attacker.attackFromGrab = false;
-    attacker.grabHoldRemain = 2.8f;     // 이 시간 안에 때리거나 필살기를 걸어야 한다
+    // 방 한가운데(z 2.2)에서 벽 근처(|z| 8.6)까지 6.4 를 끌고 가야 조건 3 이 열린다.
+    // 끌고 가는 속도가 3.0/s 라 2.2초쯤 걸리므로, 방향을 트는 시간까지 보고 3.2초.
+    attacker.grabHoldRemain = 3.2f;     // 이 시간 안에 때리거나 필살기를 걸어야 한다
 
     victim.knockVel = glm::vec3(0.0f);
     victim.grabFlinch = 0.0f;
@@ -1923,9 +2099,23 @@ void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind)
     victim.yawDeg = attacker.yawDeg + 180.0f;
 
     // 밟기는 누운 상대 바로 옆, 나머지는 붙잡은 거리
+    const glm::vec3 standPos = attacker.pos;
     const float gap = (kind == SpecialKind::Stomp) ? 0.80f : 1.00f;
     attacker.pos = victim.pos - dir * gap;
     ClampInsideRoom(attacker.pos, RobotSpec::bodyRadius);
+
+    // 멀리서 거는 필살기는 "달려드는" 구간을 둔다.
+    // 특히 조건 4(회피 카운터)는 스웨이로 2.0 이나 빠진 뒤에 성립하므로,
+    // 그 자리에서 바로 붙여 버리면 거는 쪽이 순간이동한 것처럼 보인다.
+    attacker.specialFromPos = standPos;
+    attacker.specialToPos = attacker.pos;
+    {
+        const glm::vec3 run = attacker.specialToPos - standPos;
+        const float runLen = std::sqrt(run.x * run.x + run.z * run.z);
+        attacker.specialApproachSec = (runLen > 0.35f) ? 0.34f : 0.0f;
+        if (attacker.specialApproachSec > 0.0f)
+            attacker.pos = standPos;
+    }
 
     attacker.knockVel = glm::vec3(0.0f);
     victim.knockVel = glm::vec3(0.0f);

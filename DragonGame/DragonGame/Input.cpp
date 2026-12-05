@@ -53,9 +53,10 @@ void PollInput(GLFWwindow* window, InputState& out)
     out.dodgePressed = JustPressed(
         Down(window, GLFW_KEY_LEFT_SHIFT) || Down(window, GLFW_KEY_C), gPrevDodge);
     out.specialPressed = JustPressed(Down(window, GLFW_KEY_K), gPrevSpecial);
-    // 리셋은 F5. 예전에는 I 였는데 글자 키라 싸우다가 눌리면
-    // 아무 경고 없이 판이 통째로 초기화됐다. F1 / F12 와 같은 자리로 옮겼다.
-    out.resetPressed = JustPressed(Down(window, GLFW_KEY_F5), gPrevReset);
+    // 리셋은 P. 예전에는 I 였는데 J / K / L 바로 위라 콤보를 치다가
+    // 눌리면 아무 경고 없이 판이 통째로 초기화됐다.
+    // P 는 이동(WASD)·공격(JKL) 어느 쪽에서도 멀다.
+    out.resetPressed = JustPressed(Down(window, GLFW_KEY_P), gPrevReset);
 
     out.quitPressed = Down(window, GLFW_KEY_Q) || Down(window, GLFW_KEY_ESCAPE);
 

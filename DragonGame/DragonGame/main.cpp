@@ -52,8 +52,8 @@ namespace
     // 적은 행동 트리 없이, 사거리 안에 들어오면 일정 간격으로 공격만 한다.
     // 제안서의 "조건부 상황" - 플레이어가 회피(조건 4)를 시험할 상대가 필요하다.
     float enemyAttackCooldown = 2.0f;
-    const float enemyAttackRange = 1.9f;
-    const float enemyAttackInterval = 2.4f;
+    const float enemyAttackRange = 2.4f;     // 큰 휘두르기는 파고들며 치므로 조금 넓다
+    const float enemyAttackInterval = 2.2f;
 
     SpecialKind specialReady = SpecialKind::None;
 
@@ -126,6 +126,15 @@ namespace
                     std::cout << "잡기 성공 (K 를 다시 누르면 필살기)" << std::endl;
             }
             
+            // 회피가 성공 으로 인정된 순간을 알려 준다.
+            // 조건 4(팔 꺾기)가 열렸는지 눈으로 확인할 방법이 HUD 색 띠뿐이라,
+            // 연습할 때 이 줄이 가장 확실한 신호가 된다.
+            {
+                static bool prevDodgeOk = false;
+                if (player.dodgeSucceeded && !prevDodgeOk)
+                    std::cout << "회피 성공! (K 로 팔 꺾기)" << std::endl;
+                prevDodgeOk = player.dodgeSucceeded;
+            }
             UpdateRobotMotion(player, input.move, input.turn, input.jumpPressed, dt);
 
             // 적은 제자리에 서서 플레이어를 바라본다. (행동 트리 없음 - 제안서대로)
@@ -135,7 +144,10 @@ namespace
             {
                 FaceTowards(enemy, player.pos, enemyTurnSpeedDeg, dt);
 
-                // 사거리 안이면 가끔 펀치를 낸다 -> 플레이어가 회피를 시험할 수 있다
+                // 사거리 안이면 일정 간격으로 "큰 휘두르기" 를 낸다.
+                // 예전에는 잽(0.30초)이라 때리는 구간이 0.1초뿐이어서
+                // 스웨이 타이밍을 맞출 수가 없었고, 조건 4(팔 꺾기)를
+                // 확인하기가 거의 불가능했다. 예고가 0.5초인 기술로 바꿨다.
                 enemyAttackCooldown -= dt;
 
                 glm::vec3 gap = player.pos - enemy.pos;
@@ -145,7 +157,7 @@ namespace
                     && enemyAttackCooldown <= 0.0f
                     && glm::dot(gap, gap) < enemyAttackRange * enemyAttackRange)
                 {
-                    StartRobotPunch(enemy);
+                    StartRobotHeavySwing(enemy);
                     enemyAttackCooldown = enemyAttackInterval;
                 }
 
@@ -218,7 +230,7 @@ namespace
             "                    잡은 뒤 J / L 로 때리거나 K 로 필살기\n"
             "  F1              : 히트박스 표시 토글\n"
             "  F12             : 스크린샷 (shot_0001.bmp ...)\n"
-            "  I               : 초기 상태로 리셋\n"
+            "  P               : 초기 상태로 리셋\n"
             "  Q / ESC         : 종료\n"
             "----------------------------------------\n";
     }

@@ -115,11 +115,18 @@ struct Robot
     float stateTimer{ 0.0f };
     float stateDuration{ 0.0f };
 
-    int   attackType{ 0 };          // 1: 펀치, 2: 킥, 3: 다운 추격타, 4: 피니쉬 블로우
+    int   attackType{ 0 };          // 1: 펀치, 2: 킥, 3: 다운 추격타, 4: 피니쉬 블로우, 5: 큰 휘두르기
     int   comboStep{ 0 };           // 펀치 1~3, 킥 1~2
     bool  comboQueued{ false };     // 다음 콤보 선입력 예약
     bool  finishQueued{ false };    // 피니쉬 블로우 선입력 (펀치 3타 중에 L)
     float comboWindowTimer{ 0.0f }; // 콤보 유지 유예 시간
+
+    // 필살기를 멀리서 걸 때 상대에게 "달려드는" 구간.
+    // 조건 4(회피 카운터)는 스웨이로 2.0 이나 빠진 뒤에 성립하므로,
+    // 그 자리에서 바로 붙여 버리면 순간이동으로 보인다.
+    glm::vec3 specialFromPos{ 0.0f };   // 필살기를 걸 때 서 있던 자리
+    glm::vec3 specialToPos{ 0.0f };     // 붙어야 할 자리
+    float     specialApproachSec{ 0.0f }; // 달려드는 데 쓰는 시간 (0 이면 이미 붙어 있다)
     bool  isAttackActive{ false };  // ★ 충돌 파트용: 실제 타격 판정 활성 구간
     bool  attackHitDealt{ false };  // ★ 충돌 파트용: 이번 타격 중복 판정 방지
 
@@ -269,6 +276,10 @@ int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2]);
 // 3타 모션 중이면 예약해 뒀다가 끝자락에 이어서 낸다 (용과 같이의 □□□△).
 // 나갔거나 예약했으면 true. false 면 호출한 쪽이 평소 킥을 내면 된다.
 bool TryFinishBlow(Robot& r);
+
+// 적 전용 "큰 휘두르기". 예고 동작이 0.5초로 길어서 스웨이로 피할 수 있다.
+// 적은 행동 트리가 없는 "회피를 시험할 상대" 이므로 이 기술 하나만 낸다.
+void StartRobotHeavySwing(Robot& r);
 
 // 쓰러진 상대를 발로 찍는 추격타(L). 상대가 누워 있고 사거리 안일 때만 나간다.
 // 나갔으면 true. false 면 호출한 쪽이 평소 킥을 내면 된다.

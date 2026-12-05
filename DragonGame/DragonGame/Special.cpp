@@ -7,7 +7,15 @@ namespace
 {
     const float grabRange = 1.55f;      // 잡기가 닿는 거리 (중심 간)
     const float stompRange = 2.20f;     // 쓰러진 상대에게 다가가 밟을 수 있는 거리
-    const float wallMargin = 2.40f;     // "인근에 벽" 으로 볼 거리
+    // "인근에 벽" 으로 볼 거리.
+    // 2.40 이면 22 짜리 방에서 |z| >= 8.6 까지 끌고 가야 하는데,
+    // 잡기 제한시간(3.2초)을 거의 다 써야 닿아서 조건 3 을 띄우기가 빡빡했다.
+    const float wallMargin = 3.20f;
+
+    // 조건 4(회피 카운터)가 닿는 거리. 스웨이가 2.0 이나 빠지므로
+    // 잡기 사거리(1.55)로 재면 "피하고 나면 늘 멀어서" 조건이 열리지 않았다.
+    // 멀리서 성립해도 StartSpecial 이 달려드는 구간을 넣어 준다.
+    const float armBreakRange = 3.60f;
 
     float PlanarDistance(const glm::vec3& a, const glm::vec3& b)
     {
@@ -90,7 +98,7 @@ SpecialKind EvaluateSpecial(const Robot& attacker, const Robot& victim)
     }
 
     // 조건 4 : 직전에 상대 공격을 회피했음
-    if (attacker.dodgeSucceeded && dist <= grabRange + 0.6f)
+    if (attacker.dodgeSucceeded && dist <= armBreakRange)
         return SpecialKind::ArmBreak;
 
     // 조건 1 : 상대가 쓰러져 있음
@@ -152,8 +160,9 @@ void UpdateSpecial(Robot& attacker, Robot& victim, float dt)
     if (attacker.state == RobotActionState::Ultimate &&
         victim.state == RobotActionState::Suffer)
     {
-        // 밟기는 상대가 누운 자리를 그대로 두고, 나머지는 정면에 붙여 둔다
-        if (attacker.special != SpecialKind::Stomp)
+        // 밟기는 상대가 누운 자리를 그대로 두고, 나머지는 정면에 붙여 둔다.
+        // 달려드는 중에는 붙들지 않는다 - 그러면 상대가 끌려온다.
+        if (attacker.special != SpecialKind::Stomp && attacker.specialApproachSec <= 0.0f)
             HoldVictimInFront(attacker, victim);
 
         // ---- 타격 시점 : 피해 + 사운드 (한 번만) ----

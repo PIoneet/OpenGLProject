@@ -58,7 +58,10 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
 
         // 단순히 회피 중이 아니라 "무적 구간" 이었을 때만 인정한다.
         // 몸을 뺀 타이밍이 맞아야 카운터(조건 4)가 열린다.
-        if (IsRobotInvulnerable(victim) && glm::dot(d, d) < 2.4f * 2.4f)
+        //
+        // 거리를 2.4 로 재면 뒤로 뺀 스웨이(2.0)가 그 밖으로 나가 버려
+        // 제대로 피했는데도 카운터가 안 열렸다. 조건 4 사거리와 맞춘다.
+        if (IsRobotInvulnerable(victim) && glm::dot(d, d) < 3.6f * 3.6f)
         {
             victim.dodgeSucceeded = true;
             victim.dodgeCreditTimer = 1.5f;

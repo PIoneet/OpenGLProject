@@ -23,7 +23,7 @@ struct InputState
     bool kickPressed{ false };      // L : 2단 킥 콤보
     bool dodgePressed{ false };     // Left Shift 또는 C : 스웨이(회피)
     bool specialPressed{ false };   // K   (필살기 - 아직 비어 있음)
-    bool resetPressed{ false };     // F5 : 초기 상태로 되돌리기
+    bool resetPressed{ false };     // P : 초기 상태로 되돌리기
     bool quitPressed{ false };      // Q / ESC
 
     bool screenshotPressed{ false };         // F12 : 화면을 BMP 로 저장
