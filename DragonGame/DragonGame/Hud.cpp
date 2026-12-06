@@ -24,6 +24,8 @@ namespace
         case SpecialKind::KneeStrike:    return glm::vec3(0.35f, 0.75f, 0.95f);  // 하늘 - 잡기
         case SpecialKind::WallSlam: return glm::vec3(0.95f, 0.35f, 0.75f);  // 분홍 - 잡기 + 벽
         case SpecialKind::ArmBreak: return glm::vec3(0.55f, 0.95f, 0.40f);  // 연두 - 회피 성공
+        case SpecialKind::CounterDouble: return glm::vec3(0.98f, 0.52f, 0.16f);  // 주황 - 상대가 공격 중
+        case SpecialKind::Flurry: return glm::vec3(0.72f, 0.45f, 0.98f);  // 보라 - 큰 휘두르기 직후
         default:                    return glm::vec3(0.0f);
         }
     }
@@ -54,7 +56,8 @@ namespace
     }
 }
 
-void DrawHud(const Robot& player, const Robot& enemy,
+void DrawHud(const Robot& player,
+    const Robot* enemies, int enemyCount, int targetIndex,
     SpecialKind specialReady, int fbWidth, int fbHeight)
 {
     const float w = static_cast<float>(fbWidth);
@@ -70,13 +73,48 @@ void DrawHud(const Robot& player, const Robot& enemy,
     // 왼쪽 = 플레이어 (왼쪽으로 깎인다)
     DrawBar(margin, top, barW, barH, HealthRatio(player), playerColor, false);
 
-    // 오른쪽 = 적 (오른쪽으로 깎인다)
-    DrawBar(w - margin - barW, top, barW, barH, HealthRatio(enemy), enemyColor, true);
+    // 오른쪽 = 지금 상대 (오른쪽으로 깎인다)
+    if (enemies && enemyCount > 0)
+    {
+        const int ti = glm::clamp(targetIndex, 0, enemyCount - 1);
+        DrawBar(w - margin - barW, top, barW, barH,
+            HealthRatio(enemies[ti]), enemyColor, true);
+
+        // ---- 나머지 적 : 작은 바를 한 줄로 ----
+        // 난투에서는 "지금 상대" 말고도 몇 명이 어느 정도 남았는지가 보여야 한다.
+        if (enemyCount > 1)
+        {
+            const float smallH = barH * 0.42f;
+            const float smallY = top + barH * 1.9f;
+            const float gap = w * 0.006f;
+            const float smallW =
+                (barW - gap * static_cast<float>(enemyCount - 1))
+                / static_cast<float>(enemyCount);
+
+            for (int i = 0; i < enemyCount; ++i)
+            {
+                const float x = w - margin - barW
+                    + static_cast<float>(i) * (smallW + gap);
+
+                // 지금 상대만 테두리를 한 겹 더 둘러 표시한다 (폰트가 없으므로)
+                if (i == ti)
+                {
+                    const float pad = glm::max(smallH * 0.42f, 3.0f);
+                    DrawUIRect(x - pad, smallY - pad,
+                        smallW + pad * 2.0f, smallH + pad * 2.0f,
+                        glm::vec3(0.95f, 0.85f, 0.35f));
+                }
+
+                DrawBar(x, smallY, smallW, smallH,
+                    HealthRatio(enemies[i]), enemyColor, true);
+            }
+        }
+    }
 
     // 필살기 조건이 성립하면 플레이어 바 아래에 띠를 띄운다 (K 로 발동)
     if (specialReady != SpecialKind::None)
     {
-        const float y = top + barH * 2.2f;
+        const float y = top + barH * 2.6f;
         const float h2 = barH * 0.55f;
 
         DrawUIRect(margin - 3.0f, y - 3.0f, barW * 0.5f + 6.0f, h2 + 6.0f, frameColor);

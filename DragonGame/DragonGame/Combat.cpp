@@ -3,6 +3,7 @@
 #include "Renderer.h"
 #include "Sound.h"
 #include "Impact.h"
+#include "Stage.h"
 
 namespace
 {
@@ -39,6 +40,15 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
     Robot& victim, const RobotParts& victimParts)
 {
     if (!victim.IsAlive())
+        return false;
+
+    // 필살기 연출 중인 로봇(거는 쪽 Ultimate / 당하는 쪽 Suffer)은
+    // **제3자가 끊을 수 없다.** 적이 하나뿐일 때는 생길 수 없는 상황이었지만,
+    // 난투에서는 구경꾼이 연출 한가운데의 플레이어를 때린다. 그러면
+    // StartRobotHit 이 상태를 Hit 으로 바꿔 **필살기가 중간에 끊긴다**
+    // (카메라는 연출 중인데 로봇만 평소 자세로 돌아간다).
+    if (victim.state == RobotActionState::Ultimate ||
+        victim.state == RobotActionState::Suffer)
         return false;
 
     // 이번 타격에서 이미 한 번 맞혔으면 끝 (한 모션에 여러 번 들어가는 것 방지)
@@ -93,10 +103,27 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
         attacker.attackHitDealt = true;
         ApplyDamage(victim, damage);
 
+        // 연타 필살기(조건 6)의 창은 **여기서만** 열린다.
+        // 위의 무적 분기는 attackHitDealt 만 세우고 이 줄까지 오지 않으므로,
+        // 스웨이로 피해진 휘두르기는 창을 열지 못한다.
+        OpenFlurryWindow(attacker);
+
         // 잡은 채로 때린 경우 : 잡힘을 유지하고 움찔하기만 한다.
         // 일반 피격처럼 Hit / Down 으로 보내면 잡기가 풀려 콤보가 끊긴다.
         if (attacker.attackFromGrab && victim.state == RobotActionState::Grabbed)
         {
+            // 잡은 채 때려서 쓰러뜨린 경우. 평소에는 잡기를 유지하고 움찔만
+            // 시키는데, **체력이 0 이 되면 놓고 눕혀야 한다.**
+            // 그대로 두면 잡기가 풀릴 때 "죽은 채 서 있는" 적이 된다.
+            if (!victim.IsAlive())
+            {
+                ReleaseRobotGrab(attacker, victim);
+                StartRobotDown(victim, attacker.pos, 2.0f);
+                PlayGameSound(SoundId::Slam);
+                RequestImpact(0.12f, 0.85f);
+                return true;
+            }
+
             ApplyGrabbedFlinch(victim);
 
             const bool hv = heavyEnough(attack);
@@ -148,6 +175,63 @@ bool ResolveAttack(Robot& attacker, const RobotParts& attackerParts,
     }
 
     return false;
+}
+
+// ============================================================
+//  벽 충돌
+//
+//  육면체 로봇이라 부위마다 두께가 다르다. 관절 중심에 그 부위의
+//  **반지름**을 주고, 네 벽면에서 가장 깊이 들어간 양만큼 뿌리를 물린다.
+//  벽은 축에 나란하므로 |x| 와 |z| 만 보면 된다.
+// ============================================================
+bool ResolveWallCollision(Robot& r, const RobotParts& parts)
+{
+    struct Part { const glm::mat4* m; float radius; };
+
+    // 반지름은 그리는 크기의 절반이다 (Robot.cpp 의 DrawRobot 과 같은 치수).
+    const Part parts13[] = {
+        { &parts.pelvis,       0.30f },
+        { &parts.torso,        RobotSpec::torsoSize.x * 0.5f },
+        { &parts.head,         RobotSpec::headSize.x * 0.5f },
+        { &parts.leftArm,      RobotSpec::armThick * 0.5f },
+        { &parts.rightArm,     RobotSpec::armThick * 0.5f },
+        { &parts.leftForearm,  RobotSpec::armThick * 0.5f },
+        { &parts.rightForearm, RobotSpec::armThick * 0.5f },
+        { &parts.leftHand,     RobotSpec::fistSize * 0.5f },
+        { &parts.rightHand,    RobotSpec::fistSize * 0.5f },
+        { &parts.leftLeg,      RobotSpec::legThick * 0.5f },
+        { &parts.rightLeg,     RobotSpec::legThick * 0.5f },
+        { &parts.leftCalf,     RobotSpec::legThick * 0.5f },
+        { &parts.rightCalf,    RobotSpec::legThick * 0.5f },
+        { &parts.leftFoot,     RobotSpec::footSize.z * 0.5f },
+        { &parts.rightFoot,    RobotSpec::footSize.z * 0.5f },
+    };
+
+    const float halfW = roomW * 0.5f;
+    const float halfD = roomD * 0.5f;
+
+    // 네 벽면 각각에서 가장 깊이 들어간 양 (+x, -x, +z, -z)
+    float push[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+    for (const Part& p : parts13)
+    {
+        const glm::vec3 q = glm::vec3((*p.m)[3]);
+
+        push[0] = glm::max(push[0], (q.x + p.radius) - halfW);
+        push[1] = glm::max(push[1], -halfW - (q.x - p.radius));
+        push[2] = glm::max(push[2], (q.z + p.radius) - halfD);
+        push[3] = glm::max(push[3], -halfD - (q.z - p.radius));
+    }
+
+    // 마주 보는 두 벽에 동시에 끼는 일은 없다(방이 로봇보다 훨씬 크다).
+    // 그래도 한쪽만 밀어야 반대쪽으로 튀어 나가지 않는다.
+    const glm::vec3 before = r.pos;
+    r.pos.x -= glm::max(push[0], 0.0f);
+    r.pos.x += glm::max(push[1], 0.0f);
+    r.pos.z -= glm::max(push[2], 0.0f);
+    r.pos.z += glm::max(push[3], 0.0f);
+
+    return glm::dot(r.pos - before, r.pos - before) > 1e-10f;
 }
 
 void DrawHitboxDebug(const Robot& r, const RobotParts& parts)

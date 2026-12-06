@@ -23,6 +23,7 @@ struct InputState
     bool kickPressed{ false };      // L : 2단 킥 콤보
     bool dodgePressed{ false };     // Left Shift 또는 C : 스웨이(회피)
     bool specialPressed{ false };   // K   (필살기 - 아직 비어 있음)
+    bool heavySwingPressed{ false };// I : 큰 휘두르기 (예고가 큰 한 방)
     bool resetPressed{ false };     // P : 초기 상태로 되돌리기
     bool quitPressed{ false };      // Q / ESC
 

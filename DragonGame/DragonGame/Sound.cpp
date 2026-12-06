@@ -12,6 +12,13 @@
 
 namespace
 {
+    // ---- 소리 전체 켜고 끄기 ----
+    //
+    // 코드로 합성한 파형이 듣기에 좋지 않아 **전부 꺼 두었다.**
+    // 여기 한 곳만 true 로 바꾸면 호출 지점을 건드리지 않고 다시 난다.
+    // 꺼져 있으면 InitSound 가 파형을 만들지도 않는다(생성 비용도 0).
+    const bool soundEnabled = false;
+
     const int sampleRate = 22050;
 
     std::map<SoundId, std::vector<unsigned char>> gWavs;
@@ -126,6 +133,8 @@ namespace
 
 void InitSound()
 {
+    if (!soundEnabled) return;
+
     gWavs[SoundId::HitLight] = MakeImpact(0.14f, 190.0f, 0.70f, 34.0f);
     gWavs[SoundId::HitHeavy] = MakeImpact(0.30f, 95.0f, 0.55f, 15.0f);
     gWavs[SoundId::Slam] = MakeImpact(0.45f, 60.0f, 0.45f, 9.0f);
@@ -134,6 +143,8 @@ void InitSound()
 
 void PlayGameSound(SoundId id)
 {
+    if (!soundEnabled) return;
+
     auto it = gWavs.find(id);
     if (it == gWavs.end()) return;
 
@@ -145,6 +156,8 @@ void PlayGameSound(SoundId id)
 
 void ShutdownSound()
 {
-    PlaySoundA(nullptr, nullptr, 0);    // 재생 중인 소리를 끊는다 (버퍼가 해제되기 전에)
+    if (soundEnabled)
+        PlaySoundA(nullptr, nullptr, 0);   // 재생 중인 소리를 끊는다 (버퍼가 해제되기 전에)
+
     gWavs.clear();
 }

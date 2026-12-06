@@ -8,6 +8,7 @@ namespace
     bool gPrevKick{ false };
     bool gPrevDodge{ false };
     bool gPrevSpecial{ false };
+    bool gPrevHeavy{ false };
     bool gPrevReset{ false };
     bool gPrevShot{ false };
     bool gPrevHitbox{ false };
@@ -53,6 +54,9 @@ void PollInput(GLFWwindow* window, InputState& out)
     out.dodgePressed = JustPressed(
         Down(window, GLFW_KEY_LEFT_SHIFT) || Down(window, GLFW_KEY_C), gPrevDodge);
     out.specialPressed = JustPressed(Down(window, GLFW_KEY_K), gPrevSpecial);
+    // I : 큰 휘두르기. 예전에 리셋이 쓰던 자리인데, 리셋을 P 로 옮기면서 비었다.
+    // K 바로 왼쪽이라 "I 치고 바로 K" 를 한 손으로 굴릴 수 있다 (연타 필살기).
+    out.heavySwingPressed = JustPressed(Down(window, GLFW_KEY_I), gPrevHeavy);
     // 리셋은 P. 예전에는 I 였는데 J / K / L 바로 위라 콤보를 치다가
     // 눌리면 아무 경고 없이 판이 통째로 초기화됐다.
     // P 는 이동(WASD)·공격(JKL) 어느 쪽에서도 멀다.

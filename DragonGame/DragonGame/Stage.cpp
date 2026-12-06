@@ -46,6 +46,23 @@ void ClampCameraInsideRoom(glm::vec3& pos, float margin)
     pos.y = glm::clamp(pos.y, margin, roomH - margin);
 }
 
+glm::vec3 NearestWallNormal(const glm::vec3& pos)
+{
+    const float gapX = roomW * 0.5f - std::abs(pos.x);
+    const float gapZ = roomD * 0.5f - std::abs(pos.z);
+
+    if (gapX < gapZ)
+        return glm::vec3((pos.x >= 0.0f) ? 1.0f : -1.0f, 0.0f, 0.0f);
+
+    return glm::vec3(0.0f, 0.0f, (pos.z >= 0.0f) ? 1.0f : -1.0f);
+}
+
+float DistanceToWall(const glm::vec3& pos, const glm::vec3& normal)
+{
+    const float half = (std::abs(normal.x) > 0.5f) ? roomW * 0.5f : roomD * 0.5f;
+    return half - (pos.x * normal.x + pos.z * normal.z);
+}
+
 bool IsNearWall(const glm::vec3& pos, float margin)
 {
     const float halfW = roomW * 0.5f;

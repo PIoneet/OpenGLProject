@@ -67,6 +67,13 @@ struct RobotPalette
 const RobotPalette& PlayerPalette();
 const RobotPalette& EnemyPalette();
 
+// 난투에서는 적이 여럿이라 **개체마다 색이 달라야 한다.**
+// 전부 같은 색이면 누가 때렸고 누구를 때리고 있는지 화면에서 읽히지 않는다.
+// 몸통/다리의 어두운 기본색은 공유하고 **머리·팔의 강조색만** 바꾼다
+// (적 전체가 한 진영으로 보이면서 개체는 구분된다).
+const RobotPalette& EnemyPalette(int index);
+int EnemyPaletteCount();
+
 // 로봇 액션 상태 머신
 enum class RobotActionState
 {
@@ -85,14 +92,41 @@ enum class RobotActionState
 // 카메라 연출이 이 값을 기준으로 1인칭 -> 상대 얼굴 앞 으로 넘어간다.
 const float specialImpactT = 0.55f;
 
+// 카운터 더블만 타격이 둘이다. 첫 타(상대 주먹 쳐내기)는 여기,
+// 마무리(턱 올려치기)는 다른 필살기와 같은 specialImpactT 에 들어간다.
+// 마무리를 옮기지 않았기 때문에 Camera.cpp 는 손댈 필요가 없다.
+const float counterFirstT = 0.38f;
+
+// 연타 필살기(조건 6)는 타격이 **여섯 번**이다. 앞의 다섯 번은 빠른 연타,
+// 마지막 한 번은 다른 필살기와 같은 specialImpactT 에 들어간다.
+// 마지막을 옮기지 않았으므로 Camera.cpp 는 여기서도 손댈 필요가 없다.
+const int   flurryHitCount = 6;
+const float flurryHitT[flurryHitCount] = { 0.24f, 0.30f, 0.36f, 0.42f, 0.48f, specialImpactT };
+// 창 폭은 타격 간격(0.06)보다 **확실히 좁아야** 한 타가 두 번 들어가지 않는다.
+const float flurryHitWindow = 0.030f;
+
+// 큰 휘두르기(I)가 **실제로 맞은 뒤** K 를 받아 주는 시간.
+//
+// 창을 "입력 뒤 몇 초" 로 재던 때는 두 번 다 빗나갔다. 0.18초는 자동 입력만
+// 통과하는 창이었고(사람이 두 키를 이어 치면 150~300ms 가 걸린다), 0.42초로
+// 넓힌 뒤에는 **헛친 휘두르기에서도 필살기가 나갔다.**
+//
+// 지금은 창을 여는 것이 **입력이 아니라 타격**이다. 피해가 실제로 들어간
+// 순간(Combat.cpp)에 OpenFlurryWindow 가 이 시간을 채운다. 큰 휘두르기는
+// 1.05초 중 0.48(=0.504초)에 맞으므로, 0.90 이면 남은 모션(0.55초)을 덮고
+// 모션이 끝난 뒤로도 0.35초가 남는다 — "맞는 걸 보고 K" 가 된다.
+const float flurryAfterHitSec = 0.90f;
+
 // 필살기 종류 - 제안서의 발동 조건표와 1:1 로 대응한다
 enum class SpecialKind
 {
     None,
     Stomp,      // 조건 1 : 상대가 쓰러져 있을 때   -> 다리로 얼굴을 밟는다
     KneeStrike, // 조건 2 : 상대를 잡고 있을 때     -> 붙든 채 무릎으로 복부를 찍는다
-    WallSlam,   // 조건 3 : 잡았고 + 벽이 가까울 때 -> 벽으로 밀어붙여 무릎으로 마무리
-    ArmBreak    // 조건 4 : 상대 공격을 회피했을 때 -> 팔을 잡고 다리로 꺾는다
+    WallSlam,   // 조건 3 : 잡았고 + 벽이 가까울 때 -> 벽으로 밀어붙여 얼굴을 찍는다
+    ArmBreak,   // 조건 4 : 상대 공격을 회피했을 때 -> 팔을 잡고 다리로 꺾는다
+    CounterDouble,// 조건 5 : 상대가 공격을 내는 중일 때 -> 쳐내고 턱을 올려친다
+    Flurry      // 조건 6 : 내가 큰 휘두르기를 막 냈을 때 -> 연타를 퍼붓는다 (I -> K)
 };
 
 struct Robot
@@ -121,12 +155,18 @@ struct Robot
     bool  finishQueued{ false };    // 피니쉬 블로우 선입력 (펀치 3타 중에 L)
     float comboWindowTimer{ 0.0f }; // 콤보 유지 유예 시간
 
+    // 큰 휘두르기가 **맞은** 뒤 연타 필살기(조건 6)를 받아 주는 남은 시간.
+    // 0 보다 크면 K 가 연타로 이어진다. 빗나갔거나(스웨이로 피함 포함)
+    // 다른 행동을 시작하면 열리지 않거나 닫힌다.
+    float flurryWindowTimer{ 0.0f };
+
     // 필살기를 멀리서 걸 때 상대에게 "달려드는" 구간.
     // 조건 4(회피 카운터)는 스웨이로 2.0 이나 빠진 뒤에 성립하므로,
     // 그 자리에서 바로 붙여 버리면 순간이동으로 보인다.
     glm::vec3 specialFromPos{ 0.0f };   // 필살기를 걸 때 서 있던 자리
     glm::vec3 specialToPos{ 0.0f };     // 붙어야 할 자리
     float     specialApproachSec{ 0.0f }; // 달려드는 데 쓰는 시간 (0 이면 이미 붙어 있다)
+    int       specialHitIndex{ 0 };       // 이번 필살기에서 몇 번째 타격인지 (카운터 더블은 2)
     bool  isAttackActive{ false };  // ★ 충돌 파트용: 실제 타격 판정 활성 구간
     bool  attackHitDealt{ false };  // ★ 충돌 파트용: 이번 타격 중복 판정 방지
 
@@ -183,7 +223,16 @@ struct Robot
     glm::vec3 holdPos{ 0.0f };
     float     holdYawDeg{ 0.0f };
 
+    // 체력이 0 이 됐을 때 **다시 일어나는가.**
+    //
+    // 플레이어는 true — 연습장이므로 혼자 남아도 계속 움직일 수 있어야 한다.
+    // 적은 false 다. 쓰러지면 그대로 누워 있고, 다시 붙으려면 P 로 리셋한다.
+    bool revivesOnDown{ true };
+
     bool IsAlive() const { return hp > 0; }
+
+    // 쓰러져서 **다시 일어나지 않는** 상태. AI / 타겟 / 충돌에서 전부 제외된다.
+    bool IsDefeated() const { return hp <= 0 && !revivesOnDown; }
 };
 
 // 로봇을 이루는 관절들의 "월드 행렬" (이동 + 회전까지만. 스케일은 들어있지 않다)
@@ -277,8 +326,9 @@ int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2]);
 // 나갔거나 예약했으면 true. false 면 호출한 쪽이 평소 킥을 내면 된다.
 bool TryFinishBlow(Robot& r);
 
-// 적 전용 "큰 휘두르기". 예고 동작이 0.5초로 길어서 스웨이로 피할 수 있다.
+// "큰 휘두르기". 예고 동작이 0.5초로 길어서 스웨이로 피할 수 있다.
 // 적은 행동 트리가 없는 "회피를 시험할 상대" 이므로 이 기술 하나만 낸다.
+// 플레이어도 **I** 로 같은 기술을 낸다 — 낸 직후 K 가 연타 필살기로 이어진다.
 void StartRobotHeavySwing(Robot& r);
 
 // 쓰러진 상대를 발로 찍는 추격타(L). 상대가 누워 있고 사거리 안일 때만 나간다.
@@ -287,6 +337,11 @@ bool TryGroundKick(Robot& attacker, const Robot& victim);
 
 // 쓰러진 상대를 또 때렸을 때. 상태를 바꾸지 않고(일어서지 않게) 누운 시간만 늘린다.
 void HitRobotWhileDown(Robot& r, float extraLieSeconds);
+
+// 피해가 실제로 들어간 순간 Combat 이 부른다 (어느 공격이든 상관없이 부르면 된다).
+// 그 한 방이 **큰 휘두르기였을 때만** 연타 필살기(조건 6)의 창을 연다.
+// 어느 기술이 창을 여는지는 모션 쪽 규칙이므로 여기(Robot)에 둔다.
+void OpenFlurryWindow(Robot& r);
 
 // 피격 처리 : 경직(Hit) 상태로 바꾸고 fromPos 반대 방향으로 넉백한다.
 // 공격/회피 중이었다면 그 동작은 취소된다.
