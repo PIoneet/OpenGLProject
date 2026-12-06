@@ -13,10 +13,6 @@
 //   - 충돌 판정은 ComputeRobotParts 가 돌려주는 "관절 월드 행렬" 과 RobotSpec 의 치수,
 //     그리고 isAttackActive / attackHitDealt 플래그만 본다.
 //   => 그리기 코드와 판정 코드가 같은 행렬에서 갈라지므로 "판정 어긋남" 이 생기지 않는다.
-//
-//  로봇 내부(관절 수, 모션, 상태머신)는 얼마든지 바꿔도 좋다.
-//  위 함수들의 시그니처와 의미만 유지하면 Camera / 충돌 코드는 고칠 필요가 없다.
-//  실제로 1단계의 단일 관절에서 다관절로 통째로 바뀌었지만 Camera.cpp 는 한 줄도 안 바뀌었다.
 // ============================================================
 
 // ---- 로봇 치수와 색 (그리기와 히트박스가 함께 쓴다. 한쪽만 고치면 판정이 어긋난다) ----
@@ -71,9 +67,9 @@ const RobotPalette& EnemyPalette();
 enum class RobotActionState
 {
     IdleMove,   // 기본 가드 / 보행 / 점프
-    Dodge,      // 회피 스텝 (Left Shift)
-    Attack,     // 기본 공격 콤보 (J: 펀치 3단, L: 킥 2단)
-    Hit,        // 피격 (추후 충돌 연동)
+    Dodge,      // 회피 스웨이 (Left Shift / C)
+    Attack,     // 기본 공격 콤보 및 파생기
+    Hit,        // 피격
     Down,       // 쓰러짐 (필살기 조건 1) - 넘어졌다가 일어난다
     Grab,       // 잡고 있는 쪽 (필살기 조건 2, 3)
     Grabbed,    // 잡힌 쪽
@@ -115,24 +111,24 @@ struct Robot
     float stateTimer{ 0.0f };
     float stateDuration{ 0.0f };
 
-    int   attackType{ 0 };          // 1: 펀치, 2: 킥, 3: 다운 추격타, 4: 피니쉬 블로우, 5: 큰 휘두르기
-    int   comboStep{ 0 };           // 펀치 1~3, 킥 1~2
+    int   attackType{ 0 };          // 1: 펀치, 2: 킥, 3: 다운 추격타, 4: 피니쉬 블로우, 5: 큰 휘두르기, 6: 해머 슬램, 7: 스웨이 파생
+    int   comboStep{ 0 };           // 펀치 1~4, 킥 1~3, 스웨이 파생(1: 태클, 2: 드롭킥)
     bool  comboQueued{ false };     // 다음 콤보 선입력 예약
+    int   queuedAttackType{ 0 };    // 예약된 다음 공격 종류
+    int   queuedComboStep{ 0 };     // 예약된 다음 콤보 단계
     bool  finishQueued{ false };    // 피니쉬 블로우 선입력 (펀치 3타 중에 L)
     float comboWindowTimer{ 0.0f }; // 콤보 유지 유예 시간
 
     // 필살기를 멀리서 걸 때 상대에게 "달려드는" 구간.
-    // 조건 4(회피 카운터)는 스웨이로 2.0 이나 빠진 뒤에 성립하므로,
-    // 그 자리에서 바로 붙여 버리면 순간이동으로 보인다.
-    glm::vec3 specialFromPos{ 0.0f };   // 필살기를 걸 때 서 있던 자리
-    glm::vec3 specialToPos{ 0.0f };     // 붙어야 할 자리
-    float     specialApproachSec{ 0.0f }; // 달려드는 데 쓰는 시간 (0 이면 이미 붙어 있다)
+    glm::vec3 specialFromPos{ 0.0f };
+    glm::vec3 specialToPos{ 0.0f };
+    float     specialApproachSec{ 0.0f };
     bool  isAttackActive{ false };  // ★ 충돌 파트용: 실제 타격 판정 활성 구간
     bool  attackHitDealt{ false };  // ★ 충돌 파트용: 이번 타격 중복 판정 방지
 
     // ---- 다관절 각도 (ComputeRobotParts 에서 계층 행렬 계산에 사용) ----
     float bodyBobY{ 0.0f };
-    float spinYawOffset{ 0.0f };    // 360도 회전 킥용
+    float spinYawOffset{ 0.0f };    // 360도 회전 공격용
     float pelvisTwistY{ 0.0f };     // 하체(골반) 회전
     float torsoTwistY{ -20.0f };    // 허리(상체) 좌우 비틀기
     float torsoPitchX{ 0.0f };      // 허리 앞뒤 숙이기
@@ -149,18 +145,16 @@ struct Robot
     // 타격 피크 순간 크기 강조 (Squash & Stretch)
     float lFistScale{ 1.0f };
     float rFistScale{ 1.0f };
+    float lFootScale{ 1.0f };
     float rFootScale{ 1.0f };
 
     // 이번 공격에서 "성큼 다가가는" 속도. 다운 추격타가 쓴다.
-    // 넉백으로 멀어진 상대까지 거리를 좁혀 주지 않으면 발이 닿지 않는다.
     float lungeSpeed{ 0.0f };
 
     // 피격 넉백 속도 (Hit 상태에서 감쇠하며 밀려난다)
     glm::vec3 knockVel{ 0.0f };
 
     // ---- 잡은 채로 때리기 ----
-    // 잡기는 "상태" 가 아니라 "남은 시간" 으로 관리한다.
-    // 때리는 동안에는 상태가 Attack 으로 바뀌지만 잡기는 그대로 유지되어야 하기 때문이다.
     bool  attackFromGrab{ false };   // 지금 공격이 잡은 상태에서 나간 것인가
     float grabHoldRemain{ 0.0f };    // 더 붙잡고 있을 수 있는 시간
     float grabFlinch{ 0.0f };        // 잡힌 쪽이 맞은 직후 움찔하는 양 (1 -> 0 으로 감쇠)
@@ -168,15 +162,13 @@ struct Robot
     // ---- 필살기 / 잡기 ----
     SpecialKind special{ SpecialKind::None };   // 진행 중인 필살기 종류
     float downLieTimer{ 0.0f };                 // 이번 Down 에서 누워 있을 시간
-    // 쓰러지는 방향. +1 = 등으로 눕는다(뒤로), -1 = 앞으로 엎어진다.
-    // 맞은 모션이 몸을 앞으로 접었으면 -1 로 둬야 눕는 방향이 뒤집히지 않는다.
-    float downDir{ 1.0f };
+    float downDir{ 1.0f };                      // +1 = 등으로 눕기, -1 = 앞으로 엎어지기
     bool  dodgeSucceeded{ false };              // 이번 회피가 상대 공격을 피했는가 (조건 4)
     float dodgeCreditTimer{ 0.0f };             // 회피 성공이 유효한 남은 시간
 
     // ---- 스웨이(회피) ----
     glm::vec3 dodgeDir{ 0.0f };                 // 빠지는 방향 (월드 수평 단위벡터)
-    glm::vec2 dodgeLocal{ 0.0f, -1.0f };        // 로봇 기준 (x 좌우 / y 앞뒤) - 자세 기울기에 쓴다
+    glm::vec2 dodgeLocal{ 0.0f, -1.0f };        // 로봇 기준 (x 좌우 / y 앞뒤)
     float     dodgeCooldown{ 0.0f };            // 연타 방지
 
     // 필살기 중 두 로봇의 상대 위치를 맞추기 위한 값 (잡은 쪽이 써 준다)
@@ -187,13 +179,6 @@ struct Robot
 };
 
 // 로봇을 이루는 관절들의 "월드 행렬" (이동 + 회전까지만. 스케일은 들어있지 않다)
-//
-//   스케일이 없는 것이 핵심이다. 스케일이 섞여 있으면 이 행렬로 손끝/발끝 좌표를
-//   계산할 수 없다. 예를 들어 팔에 S(0.18, 0.8, 0.18) 이 들어 있으면
-//   leftHand * (0,0,0,1) 이 실제 주먹 위치가 아닌 엉뚱한 지점을 가리킨다.
-//   큐브 크기는 DrawRobot 이 그릴 때 마지막에 곱한다.
-//
-// 관절 월드 행렬 (기존 필드 전부 유지 + 팔꿈치/주먹/무릎/발 행렬 추가)
 struct RobotParts
 {
     glm::mat4 root{ 1.0f };
@@ -211,6 +196,7 @@ struct RobotParts
 
     float lFistScale{ 1.0f };
     float rFistScale{ 1.0f };
+    float lFootScale{ 1.0f };
     float rFootScale{ 1.0f };
 };
 
@@ -219,11 +205,10 @@ void ResetRobot(Robot& r, const glm::vec3& pos, float yawDeg);
 void UpdateRobotMotion(Robot& r, const glm::vec2& moveInput, float turnInput,
     bool jumpPressed, float dt);
 
-// ---- 새로 추가된 액션 트리거 함수 (main.cpp 에서 키 입력 시 호출) ----
+// ---- 액션 트리거 함수 (main.cpp 에서 키 입력 시 호출) ----
 void StartRobotPunch(Robot& r);
 void StartRobotKick(Robot& r);
-// 스웨이(회피). moveInput 방향으로 몸을 뺀다. 입력이 없으면 뒤로 뺀다.
-// 기본 상태에서, 그리고 공격 모션 후반부에서 캔슬로 나간다.
+void StartRobotHeavySlam(Robot& r);
 void StartRobotDodge(Robot& r, const glm::vec2& moveInput);
 
 // 스웨이 무적 구간인가. 이 동안의 공격은 피해 없이 지나간다.
@@ -234,10 +219,6 @@ void       DrawRobot(const RobotParts& parts, const RobotPalette& palette);
 
 // ============================================================
 //  히트박스 (3단계)
-//
-//  공격은 "때리는 부위 구 1개", 피격 대상은 "몸통 + 머리 구 2개" 로 본다.
-//  구끼리의 거리 비교라 판정이 단순하고, 좌표가 전부 관절 월드 행렬에서 나오므로
-//  화면에 보이는 자세와 판정이 어긋날 수 없다.
 // ============================================================
 
 struct HitSphere
@@ -246,15 +227,12 @@ struct HitSphere
     float     radius{ 0.0f };
 };
 
-// 한 방의 "무게". 예전에는 Combat 쪽에서 damage >= 12 로 짐작했는데,
-// 피니쉬 블로우가 생기면서 "피해는 크지만 안 쓰러뜨리는 타(어퍼컷)" 와
-// "쓰러뜨리는 타" 를 damage 만으로는 못 가른다. 표에 직접 적는다.
 enum class HitWeight
 {
-    Light,       // 잽 / 스트레이트 / 돌려차기 — 가벼운 경직
-    Heavy,       // 어퍼컷 — 묵직하지만 쓰러지지 않는다 (콤보가 이어져야 하므로)
-    Knockdown,   // 하이킥 — 쓰러뜨린다
-    Finisher,    // 피니쉬 블로우 — 쓰러뜨리고 연출도 가장 세다
+    Light,       // 가벼운 경직
+    Heavy,       // 묵직한 경직 (콤보 연결 가능)
+    Knockdown,   // 쓰러뜨림
+    Finisher,    // 피니쉬 블로우 (쓰러뜨림 + 최강 연출)
 };
 
 struct AttackHit
@@ -265,54 +243,26 @@ struct AttackHit
     HitWeight weight{ HitWeight::Light };
 };
 
-// 지금 타격 판정 구간(isAttackActive)이면 true 와 함께 때리는 부위의 구를 돌려준다.
-// 어느 콤보가 어느 손/발로 때리는지는 모션을 가진 Robot 쪽이 안다.
 bool GetActiveAttack(const Robot& r, const RobotParts& parts, AttackHit& out);
+int  GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2]);
 
-// 맞는 쪽의 몸 판정용 구 (0 = 몸통, 1 = 머리). 돌려주는 개수는 2.
-int GetBodyHitSpheres(const RobotParts& parts, HitSphere out[2]);
-
-// 피니쉬 블로우(L). 약공격(J) 3타를 낸 직후에만 나가는 마무리 한 방이다.
-// 3타 모션 중이면 예약해 뒀다가 끝자락에 이어서 낸다 (용과 같이의 □□□△).
-// 나갔거나 예약했으면 true. false 면 호출한 쪽이 평소 킥을 내면 된다.
 bool TryFinishBlow(Robot& r);
-
-// 적 전용 "큰 휘두르기". 예고 동작이 0.5초로 길어서 스웨이로 피할 수 있다.
-// 적은 행동 트리가 없는 "회피를 시험할 상대" 이므로 이 기술 하나만 낸다.
 void StartRobotHeavySwing(Robot& r);
-
-// 쓰러진 상대를 발로 찍는 추격타(L). 상대가 누워 있고 사거리 안일 때만 나간다.
-// 나갔으면 true. false 면 호출한 쪽이 평소 킥을 내면 된다.
 bool TryGroundKick(Robot& attacker, const Robot& victim);
-
-// 쓰러진 상대를 또 때렸을 때. 상태를 바꾸지 않고(일어서지 않게) 누운 시간만 늘린다.
 void HitRobotWhileDown(Robot& r, float extraLieSeconds);
-
-// 피격 처리 : 경직(Hit) 상태로 바꾸고 fromPos 반대 방향으로 넉백한다.
-// 공격/회피 중이었다면 그 동작은 취소된다.
 void StartRobotHit(Robot& r, const glm::vec3& fromPos, float knockSpeed);
 
 // ---- 쓰러짐 / 잡기 / 필살기 (4단계) ----
-
-// 강한 공격을 맞으면 경직 대신 쓰러진다. 일정 시간 누워 있다가 스스로 일어난다.
 void StartRobotDown(Robot& r, const glm::vec3& fromPos, float knockSpeed);
-bool IsRobotDown(const Robot& r);       // 필살기 조건 1 판정에 쓴다
+bool IsRobotDown(const Robot& r);
 
-// 잡힌 상태에서 맞았을 때. 잡힘은 유지한 채 움찔하기만 한다.
-// (일반 피격처럼 Hit 상태로 보내면 잡기가 풀려 버린다)
 void ApplyGrabbedFlinch(Robot& r);
 
-// 잡기 : 잡은 쪽은 Grab, 잡힌 쪽은 Grabbed 가 된다.
-// 잡은 채로 J / L 을 누르면 Attack 으로 갔다가 다시 Grab 으로 돌아온다.
 void StartRobotGrab(Robot& attacker, Robot& victim);
 void ReleaseRobotGrab(Robot& attacker, Robot& victim);
-bool IsRobotGrabbing(const Robot& r);   // 필살기 조건 2, 3 판정에 쓴다
+bool IsRobotGrabbing(const Robot& r);
 
-// 필살기 시작. 거는 쪽은 Ultimate, 당하는 쪽은 Suffer 가 된다.
-void StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind);
-
-// 필살기 모션의 진행도 0~1. Ultimate 가 아니면 -1 을 돌려준다.
-// 카메라 연출이 이 값을 읽어 1인칭 / 얼굴 앞 구간을 나눈다.
+void  StartSpecial(Robot& attacker, Robot& victim, SpecialKind kind);
 float SpecialProgress(const Robot& r);
 
 void FaceTowards(Robot& r, const glm::vec3& targetPos, float turnSpeedDeg, float dt);
@@ -320,12 +270,9 @@ void ResolveBodyOverlap(Robot& a, Robot& b);
 void ApplyDamage(Robot& r, int amount);
 
 // ---- 다른 모듈(Camera, 충돌)이 쓰는 조회 함수 (시그니처 100% 유지) ----
-glm::mat4 RobotRootMatrix(const Robot& r);      // 이동 + 회전 (스케일 없음)
-glm::vec3 RobotForward(const Robot& r);         // 바라보는 방향 (단위벡터)
-glm::vec3 RobotEyePos(const RobotParts& parts); // 1인칭 카메라가 놓일 눈 위치
-glm::vec3 RobotHeadPos(const RobotParts& parts);// 머리 중심 (얼굴 앞 연출의 기준)
-
-// 공격 히트박스의 중심이 될 지점. 팔꿈치/무릎이 꺾여 있어도 실제 주먹/발 중심을 돌려준다.
-// isAttackActive 가 true 인 동안에만 판정하고, 맞으면 attackHitDealt 로 중복을 막는다.
+glm::mat4 RobotRootMatrix(const Robot& r);
+glm::vec3 RobotForward(const Robot& r);
+glm::vec3 RobotEyePos(const RobotParts& parts);
+glm::vec3 RobotHeadPos(const RobotParts& parts);
 glm::vec3 RobotHandPos(const RobotParts& parts, bool left);
 glm::vec3 RobotFootPos(const RobotParts& parts, bool left);
