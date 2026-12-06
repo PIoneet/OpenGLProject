@@ -75,27 +75,68 @@
 ## 3. 빌드 환경
 
 - **경로:** `C:\Users\sunho\HongLab\openGL` (저장소 루트) / 솔루션 `DragonGame\DragonGame.sln`
-- **Visual Studio 2022 Community**, 툴셋 v143, **x64 전용** (Win32 설정은 라이브러리가 안 붙어 있음)
+- **Visual Studio 2022 / 2026 둘 다 그대로 열린다**, **x64 전용** (Win32 구성은 아예 지웠다)
 - **OpenGL 3.3 Core Profile**
+- 받는 쪽을 위한 안내는 저장소 루트의 **`BUILD.md`**, 라이브러리 출처는 **`DragonGame/external/README.md`**
 
-### 의존성이 설치된 위치 (팀원 세팅 시 중요)
-| 라이브러리 | 위치 | 비고 |
+### 라이브러리는 저장소 안에 들어 있다 — 설치할 것이 없다
+
+```
+DragonGame/external/
+  include/GL/      glew.h, wglew.h          -> <GL/glew.h>
+  include/GLFW/    glfw3.h, glfw3native.h   -> <GLFW/glfw3.h>
+  include/glm/     GLM 전체                 -> <glm/glm.hpp>
+  lib/x64/         glew32s.lib, glfw3.lib
+```
+
+| 라이브러리 | 버전 | 라이선스 |
 |---|---|---|
-| GLEW, GLFW **헤더** | `C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\um\GL\` | 수동 복사 |
-| GLEW, GLFW **lib** | `C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\um\x64\` | 수동 복사 |
-| **GLM** | `C:\Users\sunho\vcpkg\installed\x64-windows\include\glm` | **vcpkg** |
+| GLEW | 2.3.0 | Modified BSD / MIT |
+| GLFW | 3.5.1 | zlib/libpng |
+| GLM | 1.0.3 | MIT (Happy Bunny) |
 
-> ⚠️ GLM 은 vcpkg 의 **user-wide MSBuild 통합**(`vcpkg integrate install`)으로 자동 주입된다.
-> 그래서 `.vcxproj` 에 GLM 경로가 적혀 있지 않고, vcvars 환경의 `cl.exe` 로 직접 컴파일하면 GLM 을 못 찾는다.
-> **다른 PC에서 빌드하려면** `vcpkg install glm:x64-windows` + `vcpkg integrate install` 가 필요하다.
+`.vcxproj` 가 `$(ProjectDir)..\external\` 상대 경로로만 찾으므로 clone 하면 바로 빌드된다.
+
+> **예전 구성(지금은 없어졌다).** GLEW/GLFW 헤더와 lib 를 **Windows SDK 폴더에 손으로 복사**해 두고
+> (`C:\Program Files (x86)\Windows Kits\10\...\10.0.26100.0\um\GL\`), GLM 은 **vcpkg 전역 통합**으로
+> 끌어 쓰고, 실행에는 `glew32.dll` 이 필요했다. `.vcxproj` 어디에도 그 경로가 적혀 있지 않아서
+> **그 PC 한 대에서만 빌드되고, 다른 PC 에서는 원인을 찾기도 어려운** 구성이었다.
+
+### 제출을 위해 고친 네 가지 (VS2026 대응)
+
+| | 전 | 후 | 왜 |
+|---|---|---|---|
+| 툴셋 | `v143` 고정 | **`$(DefaultPlatformToolset)`** | VS2026 에 v143 이 없으면 "빌드 도구를 찾을 수 없습니다" 로 **빌드가 시작조차 안 된다** |
+| Windows SDK | `10.0.26100.0` 고정 | **`10.0`** | 그 SDK 가 없는 PC 에서 실패한다. `10.0` = 설치된 것 중 최신 |
+| 라이브러리 | SDK 폴더 수동 복사 + vcpkg | **`..\external\` 상대 경로** | 그 PC 전용 구성이었다 |
+| GLEW 링크 | 동적 (`glew32.dll` 필요) | **정적** (`glew32s.lib` + `GLEW_STATIC`) | exe 하나로 실행된다 |
+
+그리고 **Win32(x86) 구성을 `.vcxproj` 와 `.sln` 양쪽에서 지웠다.** 32비트용 lib 가 없어
+고르면 반드시 실패하는데, 구성 목록에 남아 있으면 실수로 고르기 쉽다.
+
+> ⚠️ `Common.h` 의 GLFW include 도 같이 고쳐야 했다. SDK 폴더에 손으로 복사해 뒀을 때는
+> `<GL/glfw3.h>` 였지만, **GLFW 의 공식 배치는 `<GLFW/glfw3.h>`** 다.
+
+### CRT 충돌(LNK4098)은 가린 것이 아니라 없앴다
+
+`glfw3.lib` 는 `MSVCRT`(/MD)를, `glew32s.lib` 는 `LIBCMT`(/MT)를 요구한다.
+**서로 다른 CRT 라서 어떤 런타임 설정으로도 둘을 동시에 만족시킬 수 없다.**
+(예전 주석에 "glfw3.lib 가 /MT 라서" 라고 적어 뒀던 것은 틀렸다 — `dumpbin /directives` 로 확인했다)
+
+→ `.vcxproj` 의 `IgnoreSpecificDefaultLibraries` 로 그 요구를 무시하게 해
+**프로젝트 자신의 CRT 하나만 남긴다.** 힙이 하나만 남으므로 경고를 숨기는 것이 아니라 원인을 없애는 쪽이다.
+Debug(/MDd)는 `LIBCMT;MSVCRT` 둘 다, Release(/MD)는 `LIBCMT` 하나를 무시한다.
+
+검증: Debug · Release 둘 다 **경고 0개**로 빌드된다.
 
 ### 빌드 / 실행
 ```powershell
-& "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" .\DragonGame\DragonGame\DragonGame.vcxproj -p:Configuration=Debug -p:Platform=x64
+& "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" .\DragonGame\DragonGame\DragonGame.vcxproj -p:Configuration=Release -p:Platform=x64
 ```
-- 실행 시 **작업 디렉터리가 `VS.glsl` / `PS.glsl` 이 있는 폴더**여야 한다 (셰이더를 상대 경로로 읽음).
-  VS 에서 F5 로 실행하면 자동으로 맞는다.
-- `LNK4098 MSVCRT 충돌` 경고는 `glfw3.lib` 가 /MT 로 빌드된 것 때문. 동작에는 문제 없음.
+- 셰이더는 실행 중에 **상대 경로**로 읽는다. 그래서 **빌드 후 `VS.glsl` / `PS.glsl` 을 출력 폴더로
+  자동 복사**하는 PostBuildEvent 를 넣었다 — `x64\Release\DragonGame.exe` 를 직접 실행해도 된다.
+- 검증: vcpkg 의 glm 폴더를 숨긴 채로 빌드해 **저장소 안의 GLM 이 쓰이는 것**을 확인했고,
+  `dumpbin /dependents` 로 **`glew32.dll` 의존이 없는 것**을 확인했다.
 
 ---
 
@@ -1450,11 +1491,13 @@ hideSelf = glm::dot(RobotHeadPos(playerParts) - camera.pos, viewDir) > -0.10f;
 - **그래픽스 기술:** 모델링 변환(T·R·S)과 계층 구조, 뷰/투영 변환과 `lookAt`,
   조명 계산(법선 행렬의 필요성 포함), 깊이 테스트, 면 컬링
 - **외부 에셋·라이브러리 출처 명시 (필수)**
-  | 항목 | 출처 |
-  |---|---|
-  | GLFW | https://www.glfw.org/ |
-  | GLEW | https://glew.sourceforge.net/ |
-  | GLM | https://github.com/g-truc/glm (vcpkg) |
-  | 효과음 | **외부 에셋 없음** — `Sound.cpp` 에서 WAV 파형을 직접 합성 (지금은 꺼 둠) |
-  | 참고 영상 (연출 레퍼런스) | https://youtu.be/kQk_jNDD6yM |
-  | (추가 시 계속 기재) | |
+  | 항목 | 버전 | 라이선스 | 출처 |
+  |---|---|---|---|
+  | GLFW | 3.5.1 | zlib/libpng | https://www.glfw.org/ |
+  | GLEW | 2.3.0 | Modified BSD / MIT | https://glew.sourceforge.net/ |
+  | GLM | 1.0.3 | MIT (Happy Bunny) | https://github.com/g-truc/glm |
+  | 효과음 | — | — | **외부 에셋 없음** — `Sound.cpp` 에서 WAV 파형을 직접 합성 (지금은 꺼 둠) |
+  | 참고 영상 (연출 레퍼런스) | — | — | https://youtu.be/kQk_jNDD6yM |
+
+  > 세 라이브러리는 **헤더와 x64 정적 lib 를 `DragonGame/external/` 에 그대로 담아** 제출한다.
+  > 내용을 고친 곳은 없고, 받는 쪽에서 따로 설치할 것도 없다 (`external/README.md`).

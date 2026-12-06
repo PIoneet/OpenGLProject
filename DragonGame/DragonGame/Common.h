@@ -6,7 +6,7 @@
 // ============================================================
 
 #include <GL/glew.h>        // glew 가 항상 gl 보다 먼저 와야 한다
-#include <GL/glfw3.h>
+#include <GLFW/glfw3.h>     // GLFW 공식 배치 경로 (예전엔 SDK 폴더에 복사해 <GL/glfw3.h> 였다)
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
